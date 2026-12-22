@@ -24,6 +24,9 @@ class TestSessions(unittest.TestCase):
         assert 'phone-agents' not in script
         (self.root / 'agents.py').write_text(script)
         shutil.copy(Path(__file__).with_name("host.py"),self.root)
+        (self.root / 'terminals.py').write_text(
+            'def listing(): return dict(tabs=[], mux=[], pin="")\n'
+        )
         (self.root / '.local/bin').mkdir(parents=True)
         self.stub('termux-wake-lock', 'open("calls","a").write("on\\n")')
         self.stub('termux-wake-unlock', 'open("calls","a").write("off\\n")')
@@ -56,7 +59,8 @@ for line in sys.stdin:
     def test_concurrency(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda k:self.call('start',k),['codex','agy','claude','agy']))
-        status=self.call('status')
+        status=self.call('overview')
+        self.assertEqual(status['tabs'],[])
         for name in ['agy', 'claude']:
             self.assertEqual((self.root/'run'/name).read_text(),'running')
         self.assertEqual(status['agents'],dict(agy='host test-host',codex='pair',claude='running'))
@@ -67,7 +71,9 @@ for line in sys.stdin:
         self.assertEqual(self.call('status')['agents']['codex'],'connected')
         self.assertTrue(self.call('stop','claude')['wake'])
         self.assertTrue(self.call('stop','agy')['wake'])
-        self.assertFalse(self.call('stop','all')['wake'])
+        stopped=self.call('stop','all')
+        self.assertFalse(stopped['wake'])
+        self.assertEqual(stopped['mux'],[])
         self.assertEqual((self.root/'calls').read_text().splitlines(),['on','off'])
 
     def test_claude_login(self):

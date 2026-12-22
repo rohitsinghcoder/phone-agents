@@ -431,8 +431,6 @@ def pairing(cmd, owner):
 def action(cmd, name):
     if cmd in ('terminals', 'findtab', 'jump', 'pin', 'mux', 'newcli', 'resumecli'):
         import terminals
-        if cmd == 'findtab' and name == 'agy':
-            sync_agy()
         if cmd == 'resumecli' and name == 'codex':
             os.chdir(home)
             os.execlp('codex', 'codex', 'resume', '--all', '--include-non-interactive')
@@ -453,7 +451,9 @@ def action(cmd, name):
                    for m in terminals.listing()['mux']):
                 sync_agy()
             terminals.jump(name)
-        if cmd == 'pin' and any(t['key'] == name for t in terminals.tabs()):
+        if cmd == 'pin':
+            if name != 'none' and not any(t['key'] == name for t in terminals.tabs()):
+                raise ValueError('That tab has closed. Refresh to see the current tabs.')
             save('favorite', name)
         return terminals.listing()
     if cmd == 'attach' and name in agents:
@@ -500,13 +500,32 @@ def action(cmd, name):
     return inspect()
 
 
+def response(cmd, name):
+    # Update both screens in one Termux task, including after session changes.
+    if cmd == 'overview':
+        try:
+            result = status()
+        except (OSError, RuntimeError, ValueError, sp.TimeoutExpired):
+            result = {'error': 'Could not check agents. Tap Refresh to try again.'}
+    else:
+        result = action(cmd, name)
+    if cmd in ('overview', 'start', 'stop', 'pair', 'link'):
+        import terminals
+        try:
+            result.update(terminals.listing())
+        except (OSError, ValueError):
+            # A terminal discovery failure must not mask a successful command.
+            result['terminal_error'] = 'Could not list terminals. Tap Refresh to try again.'
+    return result
+
+
 if __name__ == '__main__':
     cmd, name = (sys.argv[1] if len(sys.argv)>1 else 'status', sys.argv[2] if len(sys.argv)>2 else '')
     if cmd == 'worker' and name in agents:
         worker(name)
     else:
         try:
-            print(json.dumps(action(cmd, name)))
+            print(json.dumps(response(cmd, name)))
         except (OSError, RuntimeError, ValueError, sp.TimeoutExpired) as e:
             print(json.dumps({'error': str(e)[:140]}))
             sys.exit(1)

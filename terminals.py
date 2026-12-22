@@ -120,7 +120,9 @@ def listing():
                         number=linked['number'] if linked else 0,server=path.name))
     saved=STATE/'favorite'
     pin=saved.read_text().strip() if saved.exists() else ''
-    if pin not in [t['key'] for t in items]:
+    if pin == 'none':
+        pin = ''
+    elif pin not in [t['key'] for t in items]:
         pin=next((t['key'] for t in items if t['title']=='Codex CLI'),'')
     return dict(tabs=items,mux=mux,pin=pin)
 

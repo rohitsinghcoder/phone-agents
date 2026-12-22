@@ -15,6 +15,15 @@ final class Symbol extends Drawable {
         Rect b=getBounds();c.save();c.translate(b.left,b.top);c.scale(b.width()/24f,b.height()/24f);
         Path path=new Path();
         switch(name){
+            case "close":
+                c.drawLine(6,6,18,18,pen);c.drawLine(18,6,6,18,pen);break;
+            case "settings":
+                for(int y=6;y<=18;y+=6){
+                    int x=y==12?15:9;
+                    c.drawLine(3,y,x-2.5f,y,pen);c.drawLine(x+2.5f,y,21,y,pen);
+                    c.drawCircle(x,y,2.4f,pen);
+                }
+                break;
             case "refresh":
                 c.drawArc(4,4,20,20,-30,304,false,pen);
                 path.moveTo(20,3);path.lineTo(20,9);path.lineTo(14,9);break;

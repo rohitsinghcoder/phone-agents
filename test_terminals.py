@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import agents
 import terminals
 
 
@@ -50,6 +51,35 @@ class TestTerminals(unittest.TestCase):
         self.assertNotIn('keycombination',str(output.call_args_list))
         self.assertEqual(output.call_args.args[0],'termux-toast')
 
+
+    @patch('agents.status',side_effect=RuntimeError)
+    @patch('terminals.listing',return_value=dict(tabs=[{'key':'1-2'}],mux=[],pin=''))
+    def test_status_failure_preserves_terminals(self,listing,status):
+        result=agents.response('overview','all')
+        self.assertIn('error',result)
+        self.assertEqual(result['tabs'],[{'key':'1-2'}])
+
+    @patch('agents.status',return_value=dict(agents={'agy':'running'},wake=True))
+    @patch('terminals.listing',side_effect=OSError)
+    def test_discovery_failure_preserves_agent_status(self,listing,status):
+        result=agents.response('overview','all')
+        self.assertIn('terminal_error',result)
+        self.assertEqual(result['agents'],{'agy':'running'})
+
+    @patch('terminals.servers',return_value=[])
+    @patch('terminals.tabs',return_value=[dict(key='1-2',title='Codex CLI'),
+                                         dict(key='3-4',title='bash')])
+    def test_favorite_can_be_set_cleared_and_restored(self,tabs,servers):
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(agents,'private',Path(folder)), patch.object(terminals,'STATE',Path(folder)):
+            self.assertEqual(terminals.listing()['pin'],'1-2')
+            self.assertEqual(agents.action('pin','3-4')['pin'],'3-4')
+            with self.assertRaisesRegex(ValueError,'closed'):
+                agents.action('pin','5-6')
+            self.assertEqual(terminals.listing()['pin'],'3-4')
+            self.assertEqual(agents.action('pin','none')['pin'],'')
+            self.assertEqual(terminals.listing()['pin'],'')
+            self.assertEqual(agents.action('pin','1-2')['pin'],'1-2')
 
     def test_claude_paths(self):
         with tempfile.TemporaryDirectory() as folder:

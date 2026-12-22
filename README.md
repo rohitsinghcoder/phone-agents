@@ -14,13 +14,23 @@ A small Android launcher for running Antigravity, Codex and Claude Code side by 
 | Codex | Use **Pair with ChatGPT** and follow the app prompts. Choose the Termux folder on the local host. The menu also offers a manual code. |
 | Claude Code | Sign in with an eligible Claude account in Termux. Return to the app and refresh. |
 
+### Refresh and vibration
+
+**Agents** and **Terminals** share one check when Phone Agents opens. Switching between them is local, including while a command is running. Tap **Refresh** to update both lists. The time in the header shows when the app last checked the agents.
+
+Open **Settings** using the sliders in the top right.
+
+- **Vibrate on tab switch** adds a light tap when switching pages. It starts off and respects Android touch feedback settings.
+- **Refresh on return** is on by default. When returning to the app, it checks again if the last check was at least 30 seconds ago or you just opened an interactive session or started pairing. Turn it off for manual refresh after the initial check.
+- **Termux vibration settings** opens Android's notification controls for the Termux App channel. If running commands causes a buzz, disable vibration there. This affects other updates to that Termux notification too.
+
 ### Switching terminals on the phone branch
 
-Open **Terminals** for live Termux tabs and tmux sessions from the standard socket directories. A star marks your favorite live tab. Tap a star to change it, or add **My favorite terminal** from Home screen shortcuts. The shortcut follows the starred tab. If it closes, the first live Codex CLI tab is the default. This opens a terminal, so a chat that has exited still needs to be resumed in its CLI.
+Open **Terminals** for live Termux tabs and tmux sessions from the standard socket directories. A star marks your favorite live tab. Tap an empty star to choose a favorite. Add **My favorite terminal** from Home screen shortcuts to follow that tab. If it closes, the first live Codex CLI tab is the default. Tap the filled star to clear the favorite and disable that fallback until you star another tab. This opens a terminal, so a chat that has exited still needs to be resumed in its CLI.
 
 Tap **Termux** on any agent card to jump to its interactive terminal. Antigravity reattaches its managed tmux session and, when idle at an empty prompt, automatically switches to the latest active Antigravity conversation (matching the chat running in the mobile app). For Codex, the launcher prefers a starred Codex CLI tab, then another live Codex CLI. If none is open, choose a saved chat or start a new CLI. This does not automatically mirror the conversation currently open in ChatGPT. Use **Terminals → Resume a saved Codex chat** to browse local history. The stop controls apply to managed agents only.
 
-**Codex host** is a background service. **Codex CLI** is the interactive chat. A tmux session already attached to a Termux tab reuses it. Tapping a detached session creates an attached tab.
+**Codex host** is a background service. **Codex CLI** is the interactive chat. Attached tmux sessions appear once under their live tabs. Tap a detached session to attach it in a new tab.
 
 The switcher estimates tab numbers from live Termux child processes in start order. It can miss closed tabs whose terminal still displays an exit message, or custom tmux sockets. For tabs 1–9, it checks the existing local ADB connection at 127.0.0.1:5555 (or a single other connected 127.0.0.1 port) and the foreground app before sending Termux's Ctrl+Alt+number shortcut. It does not enable debugging. Without that connection, open Termux and tap **TABS** to choose a session. The optional Termux extra key is `{key: DRAWER, display: "TABS"}` in the extra-keys array of `~/.termux/termux.properties`.
 
