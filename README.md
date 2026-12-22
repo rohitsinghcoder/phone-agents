@@ -18,7 +18,7 @@ A small Android launcher for running Antigravity, Codex and Claude Code side by 
 
 Open **Terminals** for live Termux tabs and tmux sessions from the standard socket directories. A star marks your favorite live tab. Tap a star to change it, or add **My favorite terminal** from Home screen shortcuts. The shortcut follows the starred tab. If it closes, the first live Codex CLI tab is the default. This opens a terminal, so a chat that has exited still needs to be resumed in its CLI.
 
-Tap **Termux** on any agent card to jump to its interactive terminal. Antigravity can reattach its managed tmux session. For Codex, the launcher prefers a starred Codex CLI tab, then another live Codex CLI. If none is open, choose a saved chat or start a new CLI. This does not automatically mirror the conversation currently open in ChatGPT. Use **Terminals → Resume a saved Codex chat** to browse local history. The stop controls apply to managed agents only.
+Tap **Termux** on any agent card to jump to its interactive terminal. Antigravity reattaches its managed tmux session and, when idle at an empty prompt, automatically switches to the latest active Antigravity conversation (matching the chat running in the mobile app). For Codex, the launcher prefers a starred Codex CLI tab, then another live Codex CLI. If none is open, choose a saved chat or start a new CLI. This does not automatically mirror the conversation currently open in ChatGPT. Use **Terminals → Resume a saved Codex chat** to browse local history. The stop controls apply to managed agents only.
 
 **Codex host** is a background service. **Codex CLI** is the interactive chat. A tmux session already attached to a Termux tab reuses it. Tapping a detached session creates an attached tab.
 

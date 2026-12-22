@@ -151,7 +151,7 @@ public class Main extends Activity {
         try{
             if(startService(cmd)==null)throw new IllegalStateException();
         }catch(Exception e){
-            Reply.pending.remove(token);busy="";next=-1;
+            Reply.pending.remove(token);busy="";next=-1;pendingTerminal=-1;
             problem="Open Termux once and check the Run commands permission.";draw();
         }
     }
@@ -299,6 +299,7 @@ public class Main extends Activity {
     void openTerminal(int i){
         org.json.JSONArray tabs=terminals.optJSONArray("tabs");
         org.json.JSONArray mux=terminals.optJSONArray("mux");
+        if(tabs==null||mux==null)return;
         String label=i==1?"Codex CLI":names[i];
         String match="", favorite=terminals.optString("pin");
         for(int n=0;n<tabs.length();n++){
