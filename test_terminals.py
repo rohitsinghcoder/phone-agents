@@ -1,5 +1,7 @@
 """Tests use synthetic process metadata and never send real key events."""
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 import terminals
@@ -28,11 +30,12 @@ class TestTerminals(unittest.TestCase):
         output.assert_not_called()
 
     @patch('terminals.time.sleep')
-    @patch('terminals.output',side_effect=['device']+['']*10)
+    @patch('terminals.output',side_effect=['127.0.0.1:5555 device']+['']*11)
     @patch('terminals.tabs',return_value=[dict(key='123-4',number=2)])
     def test_no_shortcut_in_another_app(self, tabs, output, sleep):
         terminals.jump('123-4')
         self.assertNotIn('keycombination',str(output.call_args_list))
+        self.assertEqual(output.call_args.args[0],'termux-toast')
 
     @patch('terminals.output',return_value='')
     @patch('terminals.tabs',return_value=[dict(key='123-4',number=2)])
@@ -40,11 +43,43 @@ class TestTerminals(unittest.TestCase):
         terminals.jump('123-4')
         self.assertEqual(output.call_args.args[0],'termux-toast')
 
-    @patch('terminals.output',side_effect=['device','com.termux'])
-    @patch('terminals.tabs',side_effect=[[dict(key='123-4',number=2)],[dict(key='123-4',number=1)]])
+    @patch('terminals.output',side_effect=['127.0.0.1:5555 device','com.termux',''])
+    @patch('terminals.tabs',side_effect=[[dict(key='123-4',number=i)] for i in (2,1,1)])
     def test_no_shortcut_after_reordering(self, tabs, output):
         terminals.jump('123-4')
         self.assertNotIn('keycombination',str(output.call_args_list))
+        self.assertEqual(output.call_args.args[0],'termux-toast')
+
+
+    def test_claude_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            item=Path(folder)
+            for title,cmd,expected in [
+                ('current',b'/opt/claude-code-termux/current\0','claude'),
+                ('current',b'/usr/bin/claude\0','claude'),
+                ('node',b'node\0/lib/@anthropic-ai/claude-code/cli.js\0','claude'),
+                ('node',b'node\0main.js\0claude','node'),
+                ('current',b'/foo/current\0','current')]:
+                (item/'cmdline').write_bytes(cmd)
+                self.assertEqual(terminals.process_title(item,title),expected)
+
+    def test_unset_directories(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,{'PREFIX':folder},clear=True):
+            self.assertEqual(list(terminals.servers()),[])
+
+    @patch('terminals.output')
+    def test_adb_selection(self,out):
+        out.return_value='127.0.0.1:3333 device\n192.168.1.100:5555 device'
+        self.assertEqual(terminals.local_device(),'127.0.0.1:3333')
+        out.return_value+='\n127.0.0.1:4321 device'
+        self.assertIsNone(terminals.local_device())
+        out.return_value+='\n127.0.0.1:5555 device'
+        self.assertEqual(terminals.local_device(),'127.0.0.1:5555')
+
+    @patch('terminals.servers',return_value=[('k',Path('phone-agents'),'$0','agy',['a','b'])])
+    @patch('terminals.tabs',return_value=[dict(key=k,tty=k,number=i) for i,k in enumerate('ab',1)])
+    def test_repeated_attachment(self,tabs,servers):
+        self.assertEqual([row['title'] for row in terminals.listing()['tabs']],['Antigravity']*2)
 
 
 if __name__=='__main__':

@@ -8,7 +8,9 @@ import subprocess as sp
 import time
 
 STATE = Path(__file__).resolve().parent / 'run'
-ADB = ['adb', '-s', '127.0.0.1:5555']
+DEFAULT_ADB = '127.0.0.1:5555'
+FOCUS = ('dumpsys window displays | grep mCurrentFocus | '
+         'grep -F com.termux/com.termux.app.TermuxActivity')
 
 
 def output(*argv, timeout=2):
@@ -17,6 +19,25 @@ def output(*argv, timeout=2):
         return p.stdout.strip() if p.returncode == 0 else ''
     except (OSError, sp.TimeoutExpired, UnicodeError):
         return ''
+
+
+def process_title(item, title):
+    if title not in ('current', 'node', 'nodejs'):
+        return title
+    try:
+        # Only match executable/script paths. Never display command arguments.
+        with (item / 'cmdline').open('rb') as stream:
+            argv = stream.read(1024).split(b'\0', 2)
+    except OSError:
+        return title
+    exe = Path(os.fsdecode(argv[0]))
+    if exe.name == 'claude' or exe.parts[-2:] == ('claude-code-termux', 'current'):
+        return 'claude'
+    if title in ('node', 'nodejs') and len(argv) > 1:
+        script = Path(os.fsdecode(argv[1]))
+        if script.name == 'claude' or script.parts[-3:] == ('@anthropic-ai', 'claude-code', 'cli.js'):
+            return 'claude'
+    return title
 
 
 def processes():
@@ -31,7 +52,7 @@ def processes():
             if f[0] == 'Z' or f[4] == '0':
                 continue
             table[int(item.name)] = (int(f[1]), int(f[3]), int(f[4]), int(f[19]),
-                                     title.split('(', 1)[1])
+                                     process_title(item, title.split('(', 1)[1]))
         except (OSError, ValueError, IndexError):
             continue
     return table
@@ -58,7 +79,9 @@ def tabs():
 
 
 def servers():
-    folders = {Path(os.environ['TMUX_TMPDIR']), Path(os.environ['TMPDIR'])}
+    prefix = Path(os.getenv('PREFIX') or '/data/data/com.termux/files/usr')
+    folders = {Path(os.getenv('TMUX_TMPDIR') or prefix / 'var/run'),
+               Path(os.getenv('TMPDIR') or prefix / 'tmp')}
     for folder in folders:
         for path in sorted((folder / ('tmux-'+str(os.getuid()))).glob('*')):
             try:
@@ -86,12 +109,13 @@ def listing():
     mux=[]
     labels={'agy':'Antigravity','codex':'Codex host','claude':'Claude Code host'}
     for key,path,sid,name,ttys in servers():
-        linked=next((row for row in items if row['tty'] in ttys),None)
+        attached = [row for row in items if row['tty'] in ttys]
         managed=path.name=='phone-agents'
         label=labels.get(name,name) if managed else name
-        if linked:
-            linked['title']=label
-            linked['folder']='tmux' if not managed or name=='agy' else 'Background service'
+        for row in attached:
+            row['title'] = label
+            row['folder'] = 'tmux' if not managed or name == 'agy' else 'Background service'
+        linked = attached[0] if attached else None
         mux.append(dict(key=key,title=label,tab=linked['key'] if linked else '',
                         number=linked['number'] if linked else 0,server=path.name))
     saved=STATE/'favorite'
@@ -108,22 +132,37 @@ def attach(key):
     raise ValueError('Session ended. Refresh the list.')
 
 
+def local_device():
+    devices = set(re.findall(r'^127[.]0[.]0[.]1:[0-9]+(?=\s+device(?:\s|$))',
+                             output('adb', 'devices', timeout=1), re.MULTILINE))
+    if DEFAULT_ADB in devices:
+        return DEFAULT_ADB
+    return devices.pop() if len(devices) == 1 else None
+
+
 def jump(key):
-    # Never type into another app or a shell. Only dispatch Termux's tab shortcut.
-    index=next((t['number'] for t in tabs() if t['key']==key),None)
+    def current_index():
+        return next((t['number'] for t in tabs() if t['key'] == key), None)
+
+    index = current_index()
     if not index:
         raise ValueError('Tab closed. Refresh and try again.')
-    if index<=9 and output(*ADB,'get-state',timeout=1)=='device':
+    serial = local_device() if index <= 9 else None
+    if serial:
+        adb = ['adb', '-s', serial, 'shell']
         for _ in range(10):
-            if output(*ADB,'shell','dumpsys window | grep mCurrentFocus | grep -F com.termux/com.termux.app.TermuxActivity'):
+            if output(*adb, FOCUS):
+                # Android can report focus before Termux can receive shortcuts.
+                time.sleep(.35)
+                # Recheck both the tab number and focus just before dispatch.
+                if current_index() == index:
+                    cmd = (f'if {FOCUS} >/dev/null; then '
+                           f'input keycombination -t 65 KEYCODE_CTRL_LEFT KEYCODE_ALT_LEFT '
+                           f'KEYCODE_{index} && echo switched; fi')
+                    if output(*adb, cmd) == 'switched':
+                        return
                 break
             time.sleep(.12)
-        else:
-            return
-        if not any(t['key']==key and t['number']==index for t in tabs()):
-            return
-        cmd=('if dumpsys window | grep mCurrentFocus | grep -qF com.termux/com.termux.app.TermuxActivity; '
-             f'then input keycombination -t 65 KEYCODE_CTRL_LEFT KEYCODE_ALT_LEFT KEYCODE_{index}; fi')
-        output(*ADB,'shell',cmd)
-    else:
-        output('termux-toast',f'Tap TABS and choose [{index}]')
+    number = current_index()
+    fallback = f'Tap TABS and choose [{number}]' if number else 'Tab closed. Refresh and try again.'
+    output('termux-toast', fallback)

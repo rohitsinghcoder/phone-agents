@@ -18,9 +18,11 @@ A small Android launcher for running Antigravity, Codex and Claude Code side by 
 
 Open **Terminals** for live Termux tabs and tmux sessions from the standard socket directories. A star marks your favorite live tab. Tap a star to change it, or add **My favorite terminal** from Home screen shortcuts. The shortcut follows the starred tab. If it closes, the first live Codex CLI tab is the default. This opens a terminal, so a chat that has exited still needs to be resumed in its CLI.
 
+Tap **Termux** on any agent card to jump to its interactive terminal. Antigravity can reattach its managed tmux session. For Codex, the launcher prefers a starred Codex CLI tab, then another live Codex CLI. If none is open, choose a saved chat or start a new CLI. This does not automatically mirror the conversation currently open in ChatGPT. Use **Terminals → Resume a saved Codex chat** to browse local history. The stop controls apply to managed agents only.
+
 **Codex host** is a background service. **Codex CLI** is the interactive chat. A tmux session already attached to a Termux tab reuses it. Tapping a detached session creates an attached tab.
 
-The switcher estimates tab numbers from live Termux child processes in start order. It can miss closed tabs whose terminal still displays an exit message, or custom tmux sockets. For tabs 1–9, it checks the existing local ADB connection at 127.0.0.1:5555 and the foreground app before sending Termux's Ctrl+Alt+number shortcut. It does not enable debugging. Without that connection, open Termux and tap **TABS** to choose a session. The optional Termux extra key is `{key: DRAWER, display: "TABS"}` in the extra-keys array of `~/.termux/termux.properties`.
+The switcher estimates tab numbers from live Termux child processes in start order. It can miss closed tabs whose terminal still displays an exit message, or custom tmux sockets. For tabs 1–9, it checks the existing local ADB connection at 127.0.0.1:5555 (or a single other connected 127.0.0.1 port) and the foreground app before sending Termux's Ctrl+Alt+number shortcut. It does not enable debugging. Without that connection, open Termux and tap **TABS** to choose a session. The optional Termux extra key is `{key: DRAWER, display: "TABS"}` in the extra-keys array of `~/.termux/termux.properties`.
 
 Run `python -m unittest -v` for the isolated session and tab-switching tests.
 
@@ -40,7 +42,7 @@ The lightweight build uses a local Android SDK in `~/android-sdk` with platform 
 
 ```sh
 cd ~/PhoneAgents
-python test_agents.py -v
+python -m unittest -v
 ./build.sh
 termux-open PhoneAgents.apk
 ```

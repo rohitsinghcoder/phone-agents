@@ -21,6 +21,9 @@ final class Symbol extends Drawable {
             case "more":
                 pen.setStyle(Paint.Style.FILL);
                 for(int x=5;x<21;x+=7)c.drawCircle(x,12,1.65f,pen);break;
+            case "terminal":
+                path.moveTo(4,5);path.lineTo(11,12);path.lineTo(4,19);
+                c.drawLine(13,19,21,19,pen);break;
             case "stop":
                 pen.setStyle(Paint.Style.FILL);c.drawRoundRect(5,5,19,19,3,3,pen);break;
             case "open":

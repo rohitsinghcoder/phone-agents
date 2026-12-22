@@ -24,6 +24,9 @@ public class Main extends Activity {
     static final int bg=0xff0b0b0d, card=0xff19191c, fg=0xfff6f6f8, muted=0xffa6a6b0,
         blue=0xff94b5ff, ink=0xff131316, soft=0xff29292e, amber=0xffffc382;
     LinearLayout page;
+    ScrollView scroll;
+    final int[] scrollOffsets = new int[2];
+    int renderedPage=-1, pendingTerminal=-1;
     JSONObject states=new JSONObject(), terminals=new JSONObject();
     boolean terminalPage,returnToTab;
     String busy="", problem="", token="";
@@ -78,19 +81,28 @@ public class Main extends Activity {
             .setIcon(Icon.createWithResource(this,getApplicationInfo().icon))
             .setIntent(new Intent(this,Quick.class).setAction("favorite")).build();
     }
-    void pin(int i){
+    void pin(int i){pinShortcut(shortcut(i));}
+    void pinShortcut(ShortcutInfo item){
         ShortcutManager sm=getSystemService(ShortcutManager.class);
-        if(!sm.isRequestPinShortcutSupported() || !sm.requestPinShortcut(shortcut(i),null))
+        try{
+            if(sm.isRequestPinShortcutSupported() && sm.requestPinShortcut(item,null))return;
+        }catch(IllegalStateException ignored){}
             note("Long-press Phone Agents on your home screen and drag out the shortcut.");
+    }
+    static Insets safeArea(WindowInsets in){
+        if(Build.VERSION.SDK_INT>=30){
+            return in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+        }
+        return in.getSystemWindowInsets();
     }
     boolean permitted(){return checkSelfPermission(perm)==PackageManager.PERMISSION_GRANTED;}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(bg);scroll.setFillViewport(true);
+        scroll=new ScrollView(this);scroll.setBackgroundColor(bg);scroll.setFillViewport(true);
         page=box(true);scroll.addView(page);setContentView(scroll);
         scroll.setOnApplyWindowInsetsListener((v,in)->{
-            page.setPadding(dp(20)+in.getSystemWindowInsetLeft(),dp(22)+in.getSystemWindowInsetTop(),
-                dp(20)+in.getSystemWindowInsetRight(),dp(30)+in.getSystemWindowInsetBottom());return in;});
+            Insets safe=safeArea(in);
+            page.setPadding(dp(20)+safe.left,dp(22)+safe.top,dp(20)+safe.right,dp(30)+safe.bottom);return in;});
         if(this instanceof Quick){
             terminalPage=returnToTab="favorite".equals(getIntent().getAction());
             for(int i=0;i<3;i++)if(("start."+ids[i]).equals(getIntent().getAction()))next=i;
@@ -119,7 +131,7 @@ public class Main extends Activity {
     void send(String op,String who){
         if(!busy.isEmpty()&&!busy.equals("status")&&!busy.equals("terminals"))return;
         if(busy.equals("status")||busy.equals("terminals")){Reply.pending.remove(token);busy="";}
-        boolean interactive=Arrays.asList("login","attach","mux","newcli").contains(op);
+        boolean interactive=Arrays.asList("login","attach","mux","newcli","resumecli").contains(op);
         String base="com.termux.RUN_COMMAND";
         Intent cmd=new Intent(base).setClassName("com.termux","com.termux.app.RunCommandService")
             .putExtra(base+"_PATH",home+"/PhoneAgents/agents.py")
@@ -133,7 +145,7 @@ public class Main extends Activity {
             Intent callback=new Intent(this,Reply.class).setAction(token);
             cmd.putExtra(base+"_PENDING_INTENT",PendingIntent.getBroadcast(this,0,callback,
                 PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_MUTABLE));
-            handler.postDelayed(()->{if(Reply.pending.remove(request)!=null)receive("");},32000);
+            handler.postDelayed(()->{if(Reply.pending.remove(request)!=null)receive("");},Arrays.asList("pair","link","start").contains(op)?90000:32000);
             draw();
         }
         try{
@@ -145,11 +157,16 @@ public class Main extends Activity {
     }
     void receive(String stdout){
         String op=busy;busy="";int i=next;next=-1;
+        int requested=pendingTerminal;pendingTerminal=-1;
         try{
             JSONObject result=new JSONObject(stdout);
             if(result.has("error")){problem=result.getString("error");draw();return;}
             if(result.has("tabs")){
                 terminals=result;draw();
+                if(visible && op.equals("findtab") && requested>=0){
+                    openTerminal(requested);
+                    return;
+                }
                 if(visible&&returnToTab){
                     returnToTab=false;
                     jump(result.optString("pin"));
@@ -215,7 +232,14 @@ public class Main extends Activity {
     }
     Dialog show(LinearLayout sheet,boolean secure){
         Dialog d=new Dialog(this);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(sheet);Window w=d.getWindow();w.setGravity(Gravity.BOTTOM);
+        ScrollView content=new ScrollView(this);
+        content.addView(sheet);
+        content.setOnApplyWindowInsetsListener((v,in)->{
+            Insets safe=safeArea(in);
+            sheet.setPadding(dp(22)+safe.left,dp(12),dp(22)+safe.right,dp(28)+safe.bottom);
+            return in;
+        });
+        d.setContentView(content);Window w=d.getWindow();w.setGravity(Gravity.BOTTOM);
         if(secure)w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.setDimAmount(.58f);
         w.setLayout(-1,-2);d.setCanceledOnTouchOutside(true);d.show();return d;
@@ -247,6 +271,7 @@ public class Main extends Activity {
         option(p,d,"Add to home screen",()->pin(i));
         if(i==1||active)option(p,d,"View terminals",()->selectPage(true));
         if(i==1){
+            option(p,d,"Resume a saved chat in Termux",()->send("resumecli","codex"));
             option(p,d,"Pair directly with ChatGPT",()->send("link","codex"));
             option(p,d,"Show manual code",()->send("pair","codex"));
         }
@@ -256,7 +281,7 @@ public class Main extends Activity {
     void shortcuts(){
         LinearLayout p=sheet("Home screen shortcuts","Each shortcut starts or reuses its Termux session and opens the matching app.");
         Dialog d=show(p,false);
-        option(p,d,"My favorite terminal",()->getSystemService(ShortcutManager.class).requestPinShortcut(returnShortcut(),null));
+        option(p,d,"My favorite terminal",()->pinShortcut(returnShortcut()));
         for(int i=0;i<3;i++){
             final int n=i;
             TextView row=button(names[i],fg,soft,()->{d.dismiss();pin(n);});
@@ -265,6 +290,40 @@ public class Main extends Activity {
             row.setPadding(dp(14),0,dp(16),0);row.setCompoundDrawablePadding(dp(13));row.setGravity(Gravity.CENTER_VERTICAL);
             add(p,row,-1,60,0,0,12);
         }
+    }
+    void findTerminal(int i){
+        if(!busy.isEmpty()&&!busy.equals("status"))return;
+        pendingTerminal=i;
+        send("findtab",ids[i]);
+    }
+    void openTerminal(int i){
+        org.json.JSONArray tabs=terminals.optJSONArray("tabs");
+        org.json.JSONArray mux=terminals.optJSONArray("mux");
+        String label=i==1?"Codex CLI":names[i];
+        String match="", favorite=terminals.optString("pin");
+        for(int n=0;n<tabs.length();n++){
+            JSONObject tab=tabs.optJSONObject(n);
+            if(!label.equals(tab.optString("title")))continue;
+            String key=tab.optString("key");
+            if(match.isEmpty()||key.equals(favorite))match=key;
+        }
+        if(!match.isEmpty()){jump(match);return;}
+        if(i==0){
+            for(int n=0;n<mux.length();n++){
+                JSONObject session=mux.optJSONObject(n);
+                if(session.optString("server").equals("phone-agents") && label.equals(session.optString("title"))){
+                    String tab=session.optString("tab");
+                    if(tab.isEmpty())send("mux",session.optString("key"));else jump(tab);
+                    return;
+                }
+            }
+        }
+        if(i==1){
+            LinearLayout p=sheet("Codex in Termux","The remote host runs in the background. Open a saved chat or start a new one.");
+            Dialog d=show(p,false);
+            option(p,d,"Resume a saved chat",()->send("resumecli","codex"));
+            option(p,d,"New Codex CLI",()->send("newcli","codex"));
+        }else send("newcli",ids[i]);
     }
     void agent(int i){
         String s=states.optString(ids[i],"off");
@@ -284,6 +343,8 @@ public class Main extends Activity {
         else if(s.equals("connecting"))sub="Connecting…";
         else if(s.equals("pair")){sub="Ready to pair";shade=amber;}
         else if(s.equals("login")){sub="Sign in required";shade=amber;}
+        else if(s.equals("missing")){sub="Claude CLI missing";shade=amber;}
+        else if(s.equals("auth-unavailable")){sub="Sign-in check failed";shade=amber;}
         else if(s.equals("prompt")){sub="Check Termux";shade=amber;}
         else if(s.equals("unverified")){sub="Pairing unverified";shade=amber;}
         else if(!s.equals("off")){sub="Session "+s;shade=amber;}
@@ -291,25 +352,34 @@ public class Main extends Activity {
         state.setCompoundDrawablePadding(dp(5));add(label,state,-1,-2,0,0,5);
         add(row,tool("more",names[i]+" options",muted,card,()->more(i,active)),46,46,0,0,0);
         LinearLayout buttons=box(false);add(panel,buttons,-1,-2,0,0,17);
-        String title=active?"Open "+targets[i]:"Start "+names[i];
+        boolean waiting=s.equals("connecting")||i==next;
+        boolean ready=s.equals("connected")||s.equals("running")||s.startsWith("host ");
+        String title=ready?targets[i]:"Start";
+        if(s.equals("missing")||s.equals("auth-unavailable"))title="Retry";
         if(s.equals("login"))title="Sign in";
-        if(s.equals("errored")||s.equals("disabled")||s.equals("unverified"))title="Check session";
-        if(s.equals("pair"))title="Pair with ChatGPT";
-        if(s.equals("prompt"))title="Check Termux";
-        if(i==next)title="Starting…";
+        if(s.equals("errored")||s.equals("disabled")||s.equals("unverified"))title="Refresh";
+        if(s.equals("pair"))title="Pair";
+        if(s.equals("prompt"))title="Review";
+        if(waiting)title="Connecting…";
         if(i==1 && (busy.equals("link")||busy.equals("pair")))title="Pairing…";
-        boolean ready=active && !s.equals("pair");
+        ready=ready&&!waiting;
         int color=ready?ink:fg,fill=ready?0xffeeeef2:soft;
         TextView primary=button(title,color,fill,()->{
             if(!busy.isEmpty()&&!busy.equals("status"))return;
             if(s.equals("pair"))send("link","codex");
             else if(s.equals("errored")||s.equals("disabled")||s.equals("unverified"))send("status","all");
             else if(s.equals("login"))login();
-            else if(s.equals("prompt"))send("attach",ids[i]);
+            else if(s.equals("prompt"))findTerminal(i);
             else {next=i;send("start",ids[i]);}
         });
-        add(buttons,centered(primary,active||s.equals("login")?"open":"start",color,17),0,48,1,0,0);
-        if(active)add(buttons,centered(button("Stop",fg,soft,()->stop(i)),"stop",muted,16),92,48,0,11,0);
+        if(waiting){primary.setEnabled(false);primary.setAlpha(.68f);}
+        else centered(primary,ready||s.equals("login")?"open":"start",color,17);
+        primary.setContentDescription(title+" · "+names[i]);
+        add(buttons,primary,0,48,1,0,0);
+        TextView local=centered(button("Termux",fg,soft,()->findTerminal(i)),"terminal",muted,17);
+        local.setContentDescription("Open "+names[i]+" in Termux");
+        add(buttons,local,106,48,0,9,0);
+        if(active)add(buttons,tool("stop","Stop "+names[i],muted,soft,()->stop(i)),46,46,0,9,0);
     }
     void refresh(){
         send(terminalPage?"terminals":"status","all");
@@ -388,10 +458,18 @@ public class Main extends Activity {
             for(int i=0;i<mux.length();i++)terminalItem(mux.optJSONObject(i),true);
         }
         add(page,text("Star a tab for quick access. If switching is unavailable, tap TABS in Termux and choose its number.",14,muted,false),-1,-2,0,4,18);
-        add(page,button("New Codex CLI",fg,soft,()->send("newcli","codex")),-1,48,0,0,18);
+        add(page,button("Resume a saved Codex chat",fg,soft,()->send("resumecli","codex")),-1,48,0,0,18);
+        add(page,button("New Codex CLI",fg,soft,()->send("newcli","codex")),-1,48,0,0,10);
     }
     void draw(){
+        if(renderedPage>=0)scrollOffsets[renderedPage]=scroll.getScrollY();
+        renderedPage=terminalPage?1:0;
+        final int y=scrollOffsets[renderedPage];
         page.removeAllViews();
+        render();
+        scroll.post(()->scroll.scrollTo(0,y));
+    }
+    void render(){
         LinearLayout top=box(false);add(page,top,-1,-2,0,0,0);
         ImageView badge=new ImageView(this);badge.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
         add(top,badge,39,39,0,0,0);
@@ -410,6 +488,7 @@ public class Main extends Activity {
         String summary="Termux  ·  "+count+" running";
         if(!loaded)summary="Checking sessions…";
         else if(busy.equals("status"))summary="Refreshing…";
+        else if(busy.equals("findtab"))summary="Finding terminal…";
         else if(!busy.isEmpty()&&!busy.equals("status"))summary=busy.equals("link")||busy.equals("pair")?"Preparing pairing…":busy.equals("stop")?"Stopping…":"Starting…";
         LinearLayout header=box(false);add(page,header,-1,42,0,0,9);
         add(header,icon(text(summary,15,muted,true),"phone",muted,17),0,-2,1,2,0);
