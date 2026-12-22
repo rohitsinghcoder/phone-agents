@@ -113,6 +113,11 @@ def start(name):
         save(name, 'failed')
         raise RuntimeError('Could not create a Termux session')
     save(name + '.pid', launch.stdout.strip())
+    if name == 'agy':
+        run(*tm, 'set-option', '-t', name, 'status', 'off')
+    else:
+        run(*tm, 'set-option', '-t', name, 'mouse', 'off')
+        run(*tm, 'rename-window', '-t', name, name.title() + ' host')
     wake(True)
 
 
@@ -148,6 +153,18 @@ def inspect():
 
 
 def action(cmd, name):
+    if cmd in ('terminals', 'jump', 'pin', 'mux', 'newcli'):
+        import terminals
+        if cmd == 'newcli' and name == 'codex':
+            os.chdir(home)
+            os.execlp('codex', 'codex')
+        if cmd == 'mux':
+            terminals.attach(name)
+        if cmd == 'jump':
+            terminals.jump(name)
+        if cmd == 'pin' and any(t['key'] == name for t in terminals.tabs()):
+            save('favorite', name)
+        return terminals.listing()
     if cmd == 'attach' and name in agents:
         os.execvp('tmux', tm + ['attach-session', '-t', name])
     if cmd == 'login' and name == 'claude':

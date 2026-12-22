@@ -32,6 +32,15 @@ final class Symbol extends Drawable {
                 c.drawLine(14,17.5f,21,17.5f,pen);c.drawLine(17.5f,14,17.5f,21,pen);break;
             case "phone":
                 c.drawRoundRect(5,2,19,22,3,3,pen);c.drawLine(10,18.5f,14,18.5f,pen);break;
+            case "starred":
+            case "star":
+                if(name.equals("starred"))pen.setStyle(Paint.Style.FILL_AND_STROKE);
+                for(int i=0;i<10;i++){
+                    double angle=Math.PI*(i*.2-.5);float radius=i%2==0?9.6f:4.9f;
+                    float x=12+radius*(float)Math.cos(angle),y=12+radius*(float)Math.sin(angle);
+                    if(i==0)path.moveTo(x,y);else path.lineTo(x,y);
+                }
+                path.close();break;
             case "dot":pen.setStyle(Paint.Style.FILL);c.drawCircle(12,12,8,pen);break;
             case "start":pen.setStyle(Paint.Style.FILL);path.moveTo(6,4);path.lineTo(20,12);path.lineTo(6,20);path.close();break;
         }

@@ -14,11 +14,21 @@ A small Android launcher for running Antigravity, Codex and Claude Code side by 
 | Codex | Use **Pair with ChatGPT** and follow the app prompts. Choose the Termux folder on the local host. The menu also offers a manual code. |
 | Claude Code | Sign in with an eligible Claude account in Termux. Return to the app and refresh. |
 
+### Switching terminals on the phone branch
+
+Open **Terminals** for live Termux tabs and tmux sessions from the standard socket directories. A star marks your favorite live tab. Tap a star to change it, or add **My favorite terminal** from Home screen shortcuts. The shortcut follows the starred tab. If it closes, the first live Codex CLI tab is the default. This opens a terminal, so a chat that has exited still needs to be resumed in its CLI.
+
+**Codex host** is a background service. **Codex CLI** is the interactive chat. A tmux session already attached to a Termux tab reuses it. Tapping a detached session creates an attached tab.
+
+The switcher estimates tab numbers from live Termux child processes in start order. It can miss closed tabs whose terminal still displays an exit message, or custom tmux sockets. For tabs 1–9, it checks the existing local ADB connection at 127.0.0.1:5555 and the foreground app before sending Termux's Ctrl+Alt+number shortcut. It does not enable debugging. Without that connection, open Termux and tap **TABS** to choose a session. The optional Termux extra key is `{key: DRAWER, display: "TABS"}` in the extra-keys array of `~/.termux/termux.properties`.
+
+Run `python -m unittest -v` for the isolated session and tab-switching tests.
+
 ### How it works
 
 The APK uses the [Termux RUN_COMMAND interface](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) with a fixed script and actions. It requests no internet permission. Granting this Termux permission gives the installed app the ability to run commands as Termux, so only install a build you trust.
 
-One dedicated tmux server hosts three sessions. Starting the first requests the shared Termux wake lock. Stopping the last releases it, including a lock acquired manually. Android can still suspend or kill processes. Avoid simultaneous edits to the same files. No ADB connection is needed for daily operation.
+One dedicated tmux server hosts three sessions. Starting the first requests the shared Termux wake lock. Stopping the last releases it, including a lock acquired manually. Android can still suspend or kill processes. Avoid simultaneous edits to the same files. Agent startup, pairing, and shutdown do not require ADB. The optional tab switcher uses an existing local ADB connection.
 
 Codex uses its experimental stdio app server. A user-private Unix socket accepts pairing and status requests. The launcher hands a temporary link directly to the ChatGPT Android package. The paired state means the server reported at least one registered client. It does not identify which client is currently open. Treat pairing codes, URLs and command output as secrets.
 

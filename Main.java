@@ -24,7 +24,8 @@ public class Main extends Activity {
     static final int bg=0xff0b0b0d, card=0xff19191c, fg=0xfff6f6f8, muted=0xffa6a6b0,
         blue=0xff94b5ff, ink=0xff131316, soft=0xff29292e, amber=0xffffc382;
     LinearLayout page;
-    JSONObject states=new JSONObject();
+    JSONObject states=new JSONObject(), terminals=new JSONObject();
+    boolean terminalPage,returnToTab;
     String busy="", problem="", token="";
     int next=-1;
     boolean wake,visible,loaded;
@@ -72,6 +73,11 @@ public class Main extends Activity {
             .setLongLabel("Start "+names[i]).setIcon(Icon.createWithBitmap(bmp))
             .setIntent(launch).build();
     }
+    ShortcutInfo returnShortcut(){
+        return new ShortcutInfo.Builder(this,"favorite").setShortLabel("My terminal")
+            .setIcon(Icon.createWithResource(this,getApplicationInfo().icon))
+            .setIntent(new Intent(this,Quick.class).setAction("favorite")).build();
+    }
     void pin(int i){
         ShortcutManager sm=getSystemService(ShortcutManager.class);
         if(!sm.isRequestPinShortcutSupported() || !sm.requestPinShortcut(shortcut(i),null))
@@ -86,18 +92,19 @@ public class Main extends Activity {
             page.setPadding(dp(20)+in.getSystemWindowInsetLeft(),dp(22)+in.getSystemWindowInsetTop(),
                 dp(20)+in.getSystemWindowInsetRight(),dp(30)+in.getSystemWindowInsetBottom());return in;});
         if(this instanceof Quick){
+            terminalPage=returnToTab="favorite".equals(getIntent().getAction());
             for(int i=0;i<3;i++)if(("start."+ids[i]).equals(getIntent().getAction()))next=i;
         } else {
             ShortcutManager sm=getSystemService(ShortcutManager.class);
-            if(!sm.isRateLimitingActive() && (sm.getDynamicShortcuts().size()!=3 || !getPreferences(0).contains("v2"))){
-                sm.setDynamicShortcuts(Arrays.asList(shortcut(0),shortcut(1),shortcut(2)));getPreferences(0).edit().putBoolean("v2",true).apply();}
+            if(!sm.isRateLimitingActive() && (sm.getDynamicShortcuts().size()!=4 || !getPreferences(0).contains("v3"))){
+                sm.setDynamicShortcuts(Arrays.asList(shortcut(0),shortcut(1),shortcut(2),returnShortcut()));getPreferences(0).edit().putBoolean("v3",true).apply();}
         }
         draw();
     }
     @Override public void onResume(){
         super.onResume();visible=true;
         if(permitted() && busy.isEmpty()){
-            if(next>=0)send("start",ids[next]);else send("status","all");
+            if(next>=0)send("start",ids[next]);else refresh();
         }else draw();
     }
     @Override public void onPause(){visible=false;super.onPause();}
@@ -110,9 +117,9 @@ public class Main extends Activity {
     }
     boolean live(String s){return s.startsWith("host ")||Arrays.asList("running","connected","connecting","pair","prompt","errored","disabled","unverified").contains(s);}
     void send(String op,String who){
-        if(!busy.isEmpty()&&!busy.equals("status"))return;
-        if(busy.equals("status")){Reply.pending.remove(token);busy="";}
-        boolean interactive=op.equals("login")||op.equals("attach");
+        if(!busy.isEmpty()&&!busy.equals("status")&&!busy.equals("terminals"))return;
+        if(busy.equals("status")||busy.equals("terminals")){Reply.pending.remove(token);busy="";}
+        boolean interactive=Arrays.asList("login","attach","mux","newcli").contains(op);
         String base="com.termux.RUN_COMMAND";
         Intent cmd=new Intent(base).setClassName("com.termux","com.termux.app.RunCommandService")
             .putExtra(base+"_PATH",home+"/PhoneAgents/agents.py")
@@ -141,6 +148,14 @@ public class Main extends Activity {
         try{
             JSONObject result=new JSONObject(stdout);
             if(result.has("error")){problem=result.getString("error");draw();return;}
+            if(result.has("tabs")){
+                terminals=result;draw();
+                if(visible&&returnToTab){
+                    returnToTab=false;
+                    jump(result.optString("pin"));
+                }
+                return;
+            }
             states=result.getJSONObject("agents");wake=result.optBoolean("wake");loaded=true;draw();
             if(!visible)return;
             if(result.has("link")){
@@ -230,7 +245,7 @@ public class Main extends Activity {
     void more(int i, boolean active){
         LinearLayout p=sheet(names[i],null);Dialog d=show(p,false);
         option(p,d,"Add to home screen",()->pin(i));
-        if(active)option(p,d,"View in Termux",()->send("attach",ids[i]));
+        if(i==1||active)option(p,d,"View terminals",()->selectPage(true));
         if(i==1){
             option(p,d,"Pair directly with ChatGPT",()->send("link","codex"));
             option(p,d,"Show manual code",()->send("pair","codex"));
@@ -241,6 +256,7 @@ public class Main extends Activity {
     void shortcuts(){
         LinearLayout p=sheet("Home screen shortcuts","Each shortcut starts or reuses its Termux session and opens the matching app.");
         Dialog d=show(p,false);
+        option(p,d,"My favorite terminal",()->getSystemService(ShortcutManager.class).requestPinShortcut(returnShortcut(),null));
         for(int i=0;i<3;i++){
             final int n=i;
             TextView row=button(names[i],fg,soft,()->{d.dismiss();pin(n);});
@@ -295,6 +311,85 @@ public class Main extends Activity {
         add(buttons,centered(primary,active||s.equals("login")?"open":"start",color,17),0,48,1,0,0);
         if(active)add(buttons,centered(button("Stop",fg,soft,()->stop(i)),"stop",muted,16),92,48,0,11,0);
     }
+    void refresh(){
+        send(terminalPage?"terminals":"status","all");
+    }
+    void selectPage(boolean terminals){
+        if(terminalPage==terminals)return;
+        if(!busy.isEmpty()&&!busy.equals("status")&&!busy.equals("terminals"))return;
+        terminalPage=terminals;
+        refresh();
+    }
+    void jump(String key){
+        if(key.isEmpty())return;
+        Intent launch=getPackageManager().getLaunchIntentForPackage("com.termux");
+        if(launch==null){note("Open Termux first.");return;}
+        send("jump",key);
+        if(busy.equals("jump")){
+            launch.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(launch);
+            if(this instanceof Quick)finish();
+        }
+    }
+    void tabBar(){
+        LinearLayout group=box(false);group.setPadding(dp(4),dp(4),dp(4),dp(4));group.setBackground(shape(card,16));
+        add(page,group,-1,52,0,0,19);
+        for(int i=0;i<2;i++){
+            boolean terminals=i==1, selected=terminals==terminalPage;
+            TextView tab=button(terminals?"Terminals":"Agents",selected?fg:muted,selected?0xff35353b:card,()->selectPage(terminals));
+            tab.setSelected(selected);add(group,tab,0,44,1,0,0);
+        }
+    }
+    void terminalItem(JSONObject item,boolean mux){
+        String key=item.optString("key"), title=item.optString("title");
+        int number=item.optInt("number");
+        String tab=mux?item.optString("tab"):key;
+        String detail=mux?(number==0?"Detached · Tap to attach":"Attached to tab "+number):item.optString("folder");
+        boolean pinned=!mux && key.equals(terminals.optString("pin"));
+        LinearLayout row=box(false);row.setPadding(dp(14),dp(12),dp(10),dp(12));
+        row.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),shape(card,17),null));
+        TextView index=text(mux?">_":String.valueOf(number),16,mux?muted:blue,true);
+        index.setBackground(shape(mux?soft:0xff202943,11));index.setGravity(Gravity.CENTER);
+        index.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);add(row,index,38,38,0,0,0);
+        LinearLayout info=box(true);add(row,info,0,-2,1,13,0);
+        TextView name=text(title,17,fg,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        add(info,name,-1,-2,0,0,0);
+        add(info,text(detail,13,muted,false),-1,-2,0,0,4);
+        if(!mux){
+            TextView fav=tool(pinned?"starred":"star","Favorite "+title,pinned?blue:muted,card,()->send("pin",key));
+            add(row,fav,46,46,0,0,0);
+        }
+        TextView arrow=text("",14,muted,false);arrow.setCompoundDrawables(new Symbol("next",muted,dp(18)),null,null,null);
+        add(row,arrow,22,22,0,2,0);
+        row.setFocusable(true);
+        row.setOnClickListener(v->{if(tab.isEmpty())send("mux",key);else jump(tab);});
+        add(page,row,-1,-2,0,0,9);
+    }
+    void terminalList(){
+        if(!problem.isEmpty())add(page,text(problem,15,amber,false),-1,-2,0,0,14);
+        org.json.JSONArray tabs=terminals.optJSONArray("tabs"),mux=terminals.optJSONArray("mux");
+        if(tabs==null||mux==null){
+            if(problem.isEmpty())add(page,text("Finding sessions…",16,muted,false),-1,-2,0,0,24);
+            return;
+        }
+        String pin=terminals.optString("pin");
+        for(int i=0;i<tabs.length();i++){
+            JSONObject tab=tabs.optJSONObject(i);
+            if(pin.equals(tab.optString("key"))){
+                String label="Return to "+tab.optString("title");
+                add(page,centered(button(label,ink,fg,()->jump(pin)),"open",ink,17),-1,52,0,0,18);
+            }
+        }
+        add(page,text("Termux tabs  ·  "+tabs.length(),15,muted,true),-1,-2,0,4,22);
+        for(int i=0;i<tabs.length();i++)terminalItem(tabs.optJSONObject(i),false);
+        if(tabs.length()==0)add(page,text("No live tabs found.",15,fg,false),-1,-2,0,4,12);
+        if(mux.length()>0){
+            add(page,text("tmux sessions  ·  "+mux.length(),15,muted,true),-1,-2,0,4,24);
+            for(int i=0;i<mux.length();i++)terminalItem(mux.optJSONObject(i),true);
+        }
+        add(page,text("Star a tab for quick access. If switching is unavailable, tap TABS in Termux and choose its number.",14,muted,false),-1,-2,0,4,18);
+        add(page,button("New Codex CLI",fg,soft,()->send("newcli","codex")),-1,48,0,0,18);
+    }
     void draw(){
         page.removeAllViews();
         LinearLayout top=box(false);add(page,top,-1,-2,0,0,0);
@@ -302,19 +397,21 @@ public class Main extends Activity {
         add(top,badge,39,39,0,0,0);
         TextView title=text("Phone Agents",28,fg,true);title.setTypeface(Typeface.create(Typeface.DEFAULT,650,false));title.setLetterSpacing(-.025f);
         add(top,title,0,-2,1,12,0);
-        if(permitted())add(top,tool("refresh","Refresh",fg,card,()->send("status","all")),46,46,0,0,0);
+        if(permitted())add(top,tool("refresh","Refresh",fg,card,this::refresh),46,46,0,0,0);
         if(!permitted()){
             add(page,text("Allow Phone Agents to run commands in Termux to start and stop your local sessions.",17,muted,false),-1,-2,0,0,26);
             add(page,button("Allow Termux access",ink,fg,()->requestPermissions(new String[]{perm},1)),-1,52,0,0,24);
             add(page,button("App settings",fg,soft,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),-1,50,0,0,12);
             return;
         }
+        tabBar();
+        if(terminalPage){terminalList();return;}
         int count=0;for(String id:ids)if(live(states.optString(id)))count++;
         String summary="Termux  ·  "+count+" running";
         if(!loaded)summary="Checking sessions…";
         else if(busy.equals("status"))summary="Refreshing…";
         else if(!busy.isEmpty()&&!busy.equals("status"))summary=busy.equals("link")||busy.equals("pair")?"Preparing pairing…":busy.equals("stop")?"Stopping…":"Starting…";
-        LinearLayout header=box(false);add(page,header,-1,46,0,0,18);
+        LinearLayout header=box(false);add(page,header,-1,42,0,0,9);
         add(header,icon(text(summary,15,muted,true),"phone",muted,17),0,-2,1,2,0);
         if(count>0)add(header,button("Stop all",0xffffaaa6,bg,()->stop(-1)),76,46,0,0,0);
         if(!problem.isEmpty())add(page,text(problem,15,amber,false),-1,-2,0,0,10);
