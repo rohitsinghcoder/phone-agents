@@ -97,6 +97,7 @@ public class Main extends Activity {
     boolean refreshAfterReturn;
     boolean openingTermux;
     boolean compactLandscape;
+    boolean termuxShutDown;
     String busy = "";
     String problem = "";
     String updated = "";
@@ -834,8 +835,9 @@ public class Main extends Activity {
                 meta = m != null ? m : new JSONObject();
                 wake = result.optBoolean("wake", false);
                 loaded = true;
+                termuxShutDown = result.optBoolean("shutdown", false);
                 lastRefresh = SystemClock.elapsedRealtime();
-                refreshAfterReturn = "pair".equals(op) || "link".equals(op);
+                refreshAfterReturn = !termuxShutDown && ("pair".equals(op) || "link".equals(op));
                 updated = timeFormat.format(new Date());
             }
             updateTileCache();
@@ -879,6 +881,9 @@ public class Main extends Activity {
             if ("alerts-mute".equals(op)) {
                 boolean muted = diagnostics.optBoolean("alerts_muted", false);
                 showNotice(muted ? "Termux agent alerts muted" : "Termux agent alerts enabled");
+            }
+            if ("shutdown-termux".equals(op) || result.optBoolean("shutdown", false)) {
+                showNotice("Termux shut down · all sessions closed");
             }
             if (result.has("link")) {
                 String code = result.optString("link", "");
@@ -993,6 +998,17 @@ public class Main extends Activity {
     void openTermuxNow() {
         String err = TermuxBridge.openTermux(this);
         if (err != null) showNotice(err);
+    }
+
+    void confirmShutdownTermux() {
+        int activeAgents = 0;
+        for (AgentSpec spec : AgentSpec.ALL) {
+            if (AgentSpec.isLive(states.optString(spec.id, "off"))) activeAgents++;
+        }
+        JSONArray tabList = terminals.optJSONArray("tabs");
+        int liveTabs = tabList == null ? 0 : tabList.length();
+        int detachedMux = countDetachedMux();
+        sheets.shutdownTermuxConfirm(activeAgents, liveTabs, detachedMux);
     }
 
     void openNotificationSettings() {
@@ -1329,6 +1345,10 @@ public class Main extends Activity {
                 dotColor = Theme.WARN;
                 message = "Stopping…";
                 break;
+            case "shutdown-termux":
+                dotColor = Theme.ERR;
+                message = "Shutting down Termux…";
+                break;
             case "restart":
                 dotColor = Theme.ACCENT;
                 message = "Restarting " + (nextAgent == null ? "agent" : nextAgent.name) + "…";
@@ -1358,6 +1378,9 @@ public class Main extends Activity {
                 } else {
                     if (!loaded) {
                         message = "Termux";
+                        dotColor = Theme.IDLE_DOT;
+                    } else if (termuxShutDown) {
+                        message = "Termux shut down";
                         dotColor = Theme.IDLE_DOT;
                     } else {
                         message = runningCount + " running";
@@ -1513,6 +1536,13 @@ public class Main extends Activity {
             LinearLayout stopAll = ui.actionButton("Stop all agents", "stop", Theme.ERR_FG, Theme.ERR,
                     Theme.ERR_BG, Theme.ERR_BORDER, false, true, () -> sheets.stopConfirm(null));
             ui.add(page, stopAll, -1, -2, 0f, 0, 12);
+        }
+
+        if (loaded && !termuxShutDown) {
+            int shutdownBg = activeCount > 0 ? Theme.SURFACE : Theme.ERR_BG;
+            LinearLayout shutdownBtn = ui.actionButton("Shut down Termux", "power", Theme.ERR_FG, Theme.ERR,
+                    shutdownBg, Theme.ERR_BORDER, false, true, this::confirmShutdownTermux);
+            ui.add(page, shutdownBtn, -1, -2, 0f, 0, 10);
         }
 
         if (loaded) {

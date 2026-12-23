@@ -7,7 +7,7 @@ A lightweight, zero-dependency Android launcher for running **Antigravity**, **C
 1. Open **Phone Agents**, grant Termux command access, and open **Home screen shortcuts** to pin each agent (plus **My favorite terminal**).
 2. Add the **Phone Agents** and **My Terminal** Quick Settings tiles from Android's notification shade for one-tap access from any app.
 3. Tap a shortcut or card button to start, reuse, or **Restart** an agent, then pick your phone host in the provider's mobile app.
-4. Open **Phone Agents** to monitor live activity/approval states, copy your Antigravity hostname with one tap, stop one session, or stop all. Stopping interrupts active work.
+4. Open **Phone Agents** to monitor live activity/approval states, copy your Antigravity hostname with one tap, stop one session, stop all, or **Shut down Termux** completely (stops all agents & tmux servers, releases the wake lock, and exits Termux to save battery). Stopping interrupts active work.
 
 | Agent | First connection & daily actions |
 | --- | --- |
@@ -21,7 +21,7 @@ A lightweight, zero-dependency Android launcher for running **Antigravity**, **C
 - Open **Settings** (top-right sliders) to configure:
   - **Vibrate on tab switch**: light haptic tick on page change (off by default).
   - **Refresh on return**: refreshes automatically after 30 seconds or after interactive/pairing actions (on by default).
-  - **Background reliability**: checks whether Termux battery optimization is unrestricted and displays active Termux process count against Android's 32 phantom-process limit, with a direct link to **Battery optimization settings**.
+  - **Background reliability**: checks whether Termux battery optimization is unrestricted and displays active Termux process count against Android's 32 phantom-process limit, with quick actions for **Battery optimization settings** and **Shut down Termux**.
   - **Mute Termux agent alerts**: toggles global mute when `termux-agent-alerts` (`~/.cache/agy-notify`) is installed.
   - **Termux vibration settings**: opens Android's notification channel controls for the `Termux App` channel.
 

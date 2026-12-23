@@ -417,6 +417,7 @@ final class Sheets {
         ui.add(s.panel, diagCard, -1, -2, 0f, 0, 10);
 
         option(s, "Battery optimization settings", "battery", this::openBatterySettings);
+        option(s, "Shut down Termux", "power", host::confirmShutdownTermux);
 
         // Termux agent alerts toggle (shown when backend reports alert hook availability)
         if (diagnostics != null && diagnostics.optBoolean("alerts_available", false)) {
@@ -484,6 +485,34 @@ final class Sheets {
                 false, true, () -> {
                     if (s.dismissAction != null) s.dismissAction.run();
                     host.send("stop", spec == null ? "all" : spec.id);
+                });
+        ui.add(s.panel, confirm, -1, -2, 0f, 0, 18);
+
+        LinearLayout cancel = ui.actionButton("Cancel", null, Theme.FG, Theme.FG,
+                Theme.CONTROL, 0, false, true, () -> {
+                    if (s.dismissAction != null) s.dismissAction.run();
+                });
+        ui.add(s.panel, cancel, -1, -2, 0f, 0, 10);
+        present(s, false);
+    }
+
+    void shutdownTermuxConfirm(int activeAgents, int liveTabs, int detachedMux) {
+        List<String> impact = new ArrayList<>();
+        if (activeAgents > 0) impact.add(activeAgents + (activeAgents == 1 ? " running agent" : " running agents"));
+        if (liveTabs > 0) impact.add(liveTabs + (liveTabs == 1 ? " Termux tab" : " Termux tabs"));
+        if (detachedMux > 0) impact.add(detachedMux + (detachedMux == 1 ? " tmux session" : " tmux sessions"));
+        String detail = impact.isEmpty()
+                ? "Stops all agents, closes every Termux tab and tmux session, releases the wake lock, and exits Termux completely to save battery."
+                : "Stops " + android.text.TextUtils.join(", ", impact)
+                + ", releases the wake lock, and exits Termux completely to save battery.";
+        Sheet s = create("Shut down Termux?", detail);
+
+        LinearLayout confirm = ui.actionButton(
+                "Shut down Termux",
+                "power", Theme.ERR_FG, Theme.ERR, Theme.ERR_BG, Theme.ERR_BORDER,
+                false, true, () -> {
+                    if (s.dismissAction != null) s.dismissAction.run();
+                    host.send("shutdown-termux", "all");
                 });
         ui.add(s.panel, confirm, -1, -2, 0f, 0, 18);
 

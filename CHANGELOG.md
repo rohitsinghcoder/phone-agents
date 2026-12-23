@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.2 · 2026-12-23
+
+- **Shut down Termux**: Added one-tap **Shut down Termux** (with live-count confirmation sheet) on the Agents screen and in Settings. Cleanly stops all managed agents, kills all owned tmux servers, releases the Termux wake lock, and sends Termux's official `com.termux.service_stop` exit action after replying so no background sessions keep draining battery (`versionCode 9`).
+
 ## v1.4.1 · 2026-12-23
 
 Hardware-verified launch, layout, and home-screen shortcut icon fixes (`versionCode 8`).

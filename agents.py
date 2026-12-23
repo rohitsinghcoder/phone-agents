@@ -1043,7 +1043,77 @@ def _is_agy_tab(tab_key):
     return any(t.get('key') == tab_key and t.get('tty') in ttys for t in terminals.tabs())
 
 
+def _kill_all_tmux_servers():
+    try:
+        run(*tm, 'kill-server', timeout=4)
+    except (OSError, sp.TimeoutExpired):
+        pass
+    try:
+        import terminals
+        paths = {path for _, path, _, _, _ in terminals.servers()}
+    except Exception:
+        paths = set()
+    for path in paths:
+        try:
+            run('tmux', '-N', '-S', str(path), 'kill-server', timeout=3)
+        except (OSError, sp.TimeoutExpired):
+            pass
+
+
+def _schedule_termux_stop(delay=0.6):
+    raw_user = os.getenv('TERMUX__USER_ID', '0')
+    user_id = raw_user if raw_user.isdigit() else '0'
+    helper = (
+        'import subprocess, sys, time; '
+        'time.sleep(float(sys.argv[1])); '
+        'subprocess.run(["am", "startservice", "--user", sys.argv[2], '
+        '"-a", "com.termux.service_stop", "com.termux/com.termux.app.TermuxService"], '
+        'stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'
+    )
+    try:
+        sp.Popen(
+            [sys.executable, '-c', helper, str(delay), user_id],
+            start_new_session=True,
+            stdin=sp.DEVNULL,
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+            close_fds=True,
+        )
+    except OSError:
+        pass
+
+
+def shutdown_termux():
+    with lifecycle_locked():
+        stop_many(agents)
+        _kill_all_tmux_servers()
+        with locked():
+            wake(False)
+            (private / 'awake').unlink(missing_ok=True)
+            (private / 'pair.sock').unlink(missing_ok=True)
+            (private / 'agy.host').unlink(missing_ok=True)
+            (private / 'codex.meta').unlink(missing_ok=True)
+            for a in agents:
+                (private / (a + '.pid')).unlink(missing_ok=True)
+                save(a, 'off')
+    _schedule_termux_stop()
+    return dict(
+        agents={a: 'off' for a in agents},
+        wake=False,
+        meta={},
+        diagnostics=_diagnostics(),
+        tabs=[],
+        mux=[],
+        pin='',
+        pin_mux='',
+        pin_state='none',
+        shutdown=True,
+    )
+
+
 def action(cmd, name):
+    if cmd == 'shutdown-termux':
+        return shutdown_termux()
     if cmd == 'sync-agy':
         return {'synced': bool(_try_sync_agy())}
     if cmd == 'alerts-mute':

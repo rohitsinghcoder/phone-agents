@@ -409,6 +409,45 @@ class Lifecycle(unittest.TestCase):
             wait_mock.assert_called_once()
             self.assertEqual(res['agents']['agy'], 'host fresh')
 
+    def test_shutdown_termux_stops_agents_kills_tmux_and_schedules_service_stop(self):
+        agents.save('agy.pid', '111')
+        agents.save('agy.host', '111:host-a')
+        agents.save('codex.meta', '{"activity":"working"}')
+        agents.save('awake', '1')
+        (self.tmp / 'run' / 'pair.sock').write_text('')
+
+        extra_sock = Path('/tmp/tmux-test/default')
+        with patch('agents.stop_many') as stop_mock, \
+             patch('terminals.servers', return_value=[('k', extra_sock, '$0', 'work', [])]), \
+             patch('agents.run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as run_mock, \
+             patch('agents.wake') as wake_mock, \
+             patch('agents._schedule_termux_stop') as sched_mock:
+            res = agents.response('shutdown-termux', 'all')
+
+        stop_mock.assert_called_once_with(agents.agents)
+        wake_mock.assert_called_once_with(False)
+        sched_mock.assert_called_once_with()
+        killed_cmds = [c.args for c in run_mock.call_args_list]
+        self.assertTrue(any('kill-server' in cmd for cmd in killed_cmds))
+        self.assertTrue(any(str(extra_sock) in cmd and 'kill-server' in cmd for cmd in killed_cmds))
+        self.assertTrue(res['shutdown'])
+        self.assertFalse(res['wake'])
+        self.assertEqual(res['agents'], {'agy': 'off', 'codex': 'off', 'claude': 'off'})
+        self.assertEqual((res['tabs'], res['mux'], res['pin']), ([], [], ''))
+        for gone in ('agy.pid', 'agy.host', 'codex.meta', 'awake', 'pair.sock'):
+            self.assertFalse((self.tmp / 'run' / gone).exists(), gone)
+
+        with patch('agents.sp.Popen') as popen_mock, \
+             patch.dict('agents.os.environ', {'TERMUX__USER_ID': '10'}, clear=False):
+            agents._schedule_termux_stop(delay=0.5)
+        popen_mock.assert_called_once()
+        argv = popen_mock.call_args.args[0]
+        kwargs = popen_mock.call_args.kwargs
+        self.assertIn('com.termux.service_stop', argv[2])
+        self.assertEqual(argv[3:], ['0.5', '10'])
+        self.assertTrue(kwargs['start_new_session'])
+        self.assertTrue(kwargs['close_fds'])
+
 
 if __name__ == '__main__':
     unittest.main()

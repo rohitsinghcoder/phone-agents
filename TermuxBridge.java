@@ -140,6 +140,7 @@ final class TermuxBridge {
                 return 90_000L;
             case "overview":
             case "status":
+            case "shutdown-termux":
                 return 40_000L;
             case "jump":
             case "jump-favorite":

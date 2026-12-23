@@ -198,6 +198,11 @@ final class Symbol extends Drawable {
                 strokePath.lineTo(12.8f, 12f);
                 hasStroke = true;
                 break;
+            case "power":
+                strokePath.addArc(4.8f, 4.8f, 19.2f, 19.2f, -55f, 290f);
+                line(12f, 3.5f, 12f, 11.5f);
+                hasStroke = true;
+                break;
             default:
                 strokeCircle(12, 12, 7f);
                 break;
