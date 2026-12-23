@@ -397,6 +397,41 @@ class TestTerminals(unittest.TestCase):
             cleared = terminals.listing()
             self.assertEqual((cleared['pin'], cleared['pin_mux'], cleared['pin_state']), ('', '', 'none'))
 
+    def test_duplicate_tmux_per_client_detach_and_submode(self):
+        mux_entry = ('mk1', Path('/tmp/phone-agents'), '$0', 'agy', ['/dev/pts/0', '/dev/pts/3'])
+        t1 = dict(key='10-100', number=1, title='tmux', folder='~', tty='/dev/pts/0', pid=10, agent='tmux')
+        t2 = dict(key='20-200', number=2, title='tmux', folder='~', tty='/dev/pts/3', pid=20, agent='tmux')
+        with patch('terminals.servers', return_value=[mux_entry]), \
+             patch('terminals.tabs', return_value=[t1, t2]):
+            data = terminals.listing()
+            self.assertFalse(data['tabs'][0]['tmux']['duplicate'])
+            self.assertTrue(data['tabs'][1]['tmux']['duplicate'])
+            self.assertEqual(data['tabs'][1]['tmux']['primary_tab'], 1)
+            self.assertEqual(data['tabs'][1]['mux_key'], 'mk1')
+
+            with patch('terminals.sp.run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run_mock:
+                terminals.detach('mk1@/dev/pts/3')
+                run_mock.assert_called_once_with(
+                    ['tmux', '-N', '-S', '/tmp/phone-agents', 'detach-client', '-t', '/dev/pts/3'],
+                    capture_output=True, text=True, timeout=2,
+                )
+            with self.assertRaisesRegex(ValueError, 'Invalid terminal target'):
+                terminals.detach('mk1@../bad')
+
+        with tempfile.TemporaryDirectory() as folder:
+            fake_proc = Path(folder) / 'cmdline'
+            fake_proc.write_bytes(b'/bin/agy\0agentview\0--needs-you\0')
+            real_open = open
+
+            def fake_open(path, *args, **kwargs):
+                if path == '/proc/999/cmdline':
+                    return real_open(fake_proc, *args, **kwargs)
+                return real_open(path, *args, **kwargs)
+
+            with patch('builtins.open', side_effect=fake_open):
+                self.assertEqual(terminals._detect_mode(999, 'agy'), 'agentview')
+                self.assertEqual(terminals._detect_mode(999, 'codex'), '')
+
     def test_output_error_handling(self):
         with patch('terminals.sp.run', side_effect=FileNotFoundError):
             self.assertEqual(terminals.output('missing-bin'), '')

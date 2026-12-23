@@ -129,7 +129,29 @@ def _system_uptime():
         with open('/proc/uptime', 'r', encoding='ascii') as fh:
             return float(fh.read().split()[0])
     except (OSError, ValueError, IndexError):
-        return 0.0
+        try:
+            return float(time.monotonic())
+        except Exception:
+            return 0.0
+
+
+def _detect_mode(pid, agent):
+    """Detect fixed interactive submode (never exposes arbitrary arguments)."""
+    if not pid or agent not in ('agy', 'codex', 'claude'):
+        return ''
+    try:
+        with open(f'/proc/{pid}/cmdline', 'rb') as stream:
+            parts = [os.fsdecode(p) for p in stream.read(512).split(b'\0') if p]
+    except OSError:
+        return ''
+    args = parts[1:5]
+    if agent == 'agy' and 'agentview' in args:
+        return 'agentview'
+    if agent == 'codex' and 'resume' in args:
+        return 'resume'
+    if agent == 'claude' and ('--resume' in args or '-r' in args):
+        return 'resume'
+    return ''
 
 
 def _home_paths():
@@ -268,13 +290,17 @@ def tabs():
                 break
         folder, safe_cwd = _format_folder(raw_cwd, home_paths)
 
+        mode = ''
+        if is_rich and agent in ('agy', 'codex', 'claude') and cwd_candidates:
+            mode = _detect_mode(cwd_candidates[0], agent)
+
         uptime_s = 0
         if is_rich and sys_up > 0 and start > 0:
             started_s = start / clk_tck
             if started_s <= sys_up + 5:
                 uptime_s = int(max(0, sys_up - started_s))
 
-        result.append(dict(
+        row_data = dict(
             key=f'{pid}-{start}',
             number=index,
             title=title,
@@ -286,7 +312,10 @@ def tabs():
             active_cmd=active_cmd,
             uptime_s=uptime_s,
             _raw_cwd=raw_cwd,
-        ))
+        )
+        if mode:
+            row_data['mode'] = mode
+        result.append(row_data)
 
     leaf_paths = {}
     for row in result:
@@ -600,7 +629,9 @@ def listing(preloaded=None):
             row_folder = pane_folder or 'tmux'
             row_cwd = pane_safe_cwd
 
-        for row in attached:
+        linked = attached[0] if attached else None
+        primary_num = linked.get('number', 0) if linked else 0
+        for idx, row in enumerate(attached):
             row['title'] = label
             row['folder'] = row_folder
             if row_cwd:
@@ -609,15 +640,16 @@ def listing(preloaded=None):
                 row['agent'] = mux_agent
             elif 'agent' in row and not row['agent']:
                 row['agent'] = 'tmux'
+            row['mux_key'] = key
             row['tmux'] = dict(
                 key=key,
                 server=path.name,
                 session=name,
                 windows=windows,
                 managed=managed,
+                duplicate=idx > 0,
+                primary_tab=primary_num,
             )
-
-        linked = attached[0] if attached else None
         mux.append(dict(
             key=key,
             title=label,
@@ -666,15 +698,21 @@ def attach(key, target=None):
 
 
 def detach(key):
+    target_key, sep, target_tty = str(key).partition('@')
+    if sep and not re.fullmatch(r'/dev/pts/\d+', target_tty):
+        raise ValueError('Invalid terminal target.')
     for identifier, path, sid, _, ttys in servers():
-        if key == identifier:
+        if target_key == identifier:
             if not ttys:
                 return
+            if sep:
+                if target_tty not in ttys:
+                    return
+                cmd = ['tmux', '-N', '-S', str(path), 'detach-client', '-t', target_tty]
+            else:
+                cmd = ['tmux', '-N', '-S', str(path), 'detach-client', '-s', sid]
             try:
-                res = sp.run(
-                    ['tmux', '-N', '-S', str(path), 'detach-client', '-s', sid],
-                    capture_output=True, text=True, timeout=2,
-                )
+                res = sp.run(cmd, capture_output=True, text=True, timeout=2)
             except (OSError, sp.TimeoutExpired):
                 raise ValueError('Could not detach session. Refresh the list.') from None
             if res.returncode != 0:

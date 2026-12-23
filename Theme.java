@@ -99,6 +99,7 @@ final class Theme {
 
     static void applyEdgeToEdge(Window window) {
         if (window == null) return;
+        window.getDecorView();
         window.setNavigationBarContrastEnforced(false);
         if (Build.VERSION.SDK_INT >= 30) {
             if (Build.VERSION.SDK_INT < 35) {

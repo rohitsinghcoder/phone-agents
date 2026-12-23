@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.4.1 · 2026-12-23
+
+Hardware-verified launch, layout, and home-screen shortcut icon fixes (`versionCode 8`).
+
+- **Launch & Edge-to-Edge**: Initialize `DecorView` before calling `window.getInsetsController()` in `Theme.applyEdgeToEdge()` and invoke after `setContentView()`, fixing an API 37 startup NPE.
+- **Segmented Tab Bar**: Fixed `tabPill` height measurement inside `WRAP_CONTENT` `FrameLayout` so the tab bar stays compact and never pushes content off-screen.
+- **Adaptive Shortcut Icons**: Switched pinned/dynamic shortcuts to `Icon.createWithAdaptiveBitmap` (matching launcher icon shapes cleanly), removed the duplicate manual Phone Agents corner badge (Android stamps its own), updated `"My terminal"` to a clean dark adaptive `>_` icon, and auto-refreshed existing pinned shortcuts.
+- **Activity Metadata Polish**: Formatted live activity states cleanly (`Working`, `Waiting for input`, skipping idle noise) and surfaced workspace/elapsed detail alongside activity.
+- **Terminals Clarity & Single-Tab Detach**: Surfaced live `tmux · <server>`, process uptime (`time.monotonic()` fallback on Android 17), `Antigravity · Agent View` / `Resume` submodes, duplicate-tmux warnings (`Same tmux as Tab N`) with per-client `Detach duplicate tab`, folded `ADB ready` into the single header line, removed redundant `"Detached ·"` truncation, and prevented `"Inspect host terminal"` from opening duplicate Antigravity tabs.
+
 ## v1.4.0 · 2026-12-23
 
 Major UI, Android platform, terminal switching, and session reliability upgrade (`versionCode 7`).

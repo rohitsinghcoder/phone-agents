@@ -509,7 +509,10 @@ final class Sheets {
             });
         }
         if (active) {
-            option(s, "Inspect host terminal", "terminal", () -> host.send("attach", spec.id));
+            option(s, "Inspect host terminal", "terminal", () -> {
+                if (spec == AgentSpec.AGY) host.findTerminal(spec);
+                else host.send("attach", spec.id);
+            });
         }
         if (spec == AgentSpec.CODEX || active) {
             option(s, "View terminals", "next", () -> host.selectPage(true));
@@ -692,7 +695,10 @@ final class Sheets {
         String folder = item.optString("folder", "");
         String cwd = item.optString("cwd", "");
         String tabKey = isMux ? item.optString("tab", "") : key;
-        String muxKey = isMux ? key : item.optString("mux_key", "");
+        JSONObject tmuxObj = isMux ? null : item.optJSONObject("tmux");
+        String muxKey = isMux ? key : (tmuxObj != null ? tmuxObj.optString("key", "") : item.optString("mux_key", ""));
+        String tabTty = isMux ? "" : item.optString("tty", "");
+        boolean isDup = tmuxObj != null && tmuxObj.optBoolean("duplicate", false);
 
         String subtitle;
         if (isMux) {
@@ -700,7 +706,10 @@ final class Sheets {
             subtitle = "Detached tmux session · " + server;
         } else {
             int num = item.optInt("number");
-            subtitle = "Tab " + num + (folder.isEmpty() ? "" : " · " + folder);
+            String suffix = tmuxObj != null
+                    ? ("tmux · " + tmuxObj.optString("server", "tmux"))
+                    : folder;
+            subtitle = "Tab " + num + (suffix.isEmpty() ? "" : " · " + suffix);
         }
 
         Sheet s = create(title, subtitle);
@@ -714,7 +723,9 @@ final class Sheets {
                 () -> host.toggleFavorite(pinTarget, isPinned));
 
         if (!muxKey.isEmpty() && (!isMux || !tabKey.isEmpty())) {
-            option(s, "Detach tmux clients", "close", () -> host.send("detach", muxKey));
+            String detachArg = (!isMux && !tabTty.isEmpty()) ? (muxKey + "@" + tabTty) : muxKey;
+            String detachLabel = isDup ? "Detach duplicate tab" : (isMux ? "Detach tmux clients" : "Detach this tab");
+            option(s, detachLabel, "close", () -> host.send("detach", detachArg));
         }
 
         String effectiveDir = !cwd.isEmpty() ? cwd : (folder.equals("~") ? TermuxBridge.HOME : "");

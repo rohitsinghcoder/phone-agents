@@ -127,7 +127,6 @@ public class Main extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Theme.applyEdgeToEdge(getWindow());
         prefs = getSharedPreferences("preferences", MODE_PRIVATE);
         ui = new UiKit(this);
         sheets = new Sheets(this, ui);
@@ -136,6 +135,7 @@ public class Main extends Activity {
 
         buildShell();
         setContentView(windowRoot);
+        Theme.applyEdgeToEdge(getWindow());
         initSwipeGesture();
 
         if (state != null) {
@@ -462,9 +462,7 @@ public class Main extends Activity {
         tabPill = new View(this);
         tabPill.setBackground(ui.borderedShape(Theme.CONTROL_SELECTED, Theme.BORDER_ELEVATED, 1, 12));
         UiKit.markDecorative(tabPill);
-        tabTrack.addView(tabPill, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        tabTrack.addView(tabPill, new FrameLayout.LayoutParams(0, ui.dp(48)));
 
         LinearLayout tabsRow = ui.box(false);
         UiKit.setTabCollection(tabsRow, 2);
@@ -485,18 +483,22 @@ public class Main extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        tabTrack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int innerW = (r - l) - tabTrack.getPaddingLeft() - tabTrack.getPaddingRight();
-            int innerH = (b - t) - tabTrack.getPaddingTop() - tabTrack.getPaddingBottom();
-            if (innerW <= 0 || innerH <= 0) return;
-            int half = innerW / 2;
+        tabsRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int rowW = r - l;
+            int rowH = b - t;
+            if (rowW <= 0 || rowH <= 0) return;
+            int half = rowW / 2;
             ViewGroup.LayoutParams lp = tabPill.getLayoutParams();
-            if (lp.width != half || lp.height != innerH) {
+            if (lp.width != half || lp.height != rowH) {
                 lp.width = half;
-                lp.height = innerH;
-                tabPill.setLayoutParams(lp);
+                lp.height = rowH;
+                tabPill.post(() -> {
+                    tabPill.setLayoutParams(lp);
+                    positionTabPill(false);
+                });
+            } else {
+                positionTabPill(false);
             }
-            positionTabPill(false);
         });
     }
 
@@ -1076,6 +1078,7 @@ public class Main extends Activity {
         }
         String favorite = terminals.optString("pin", "");
         String match = "";
+        String fallbackMatch = "";
         for (int n = 0; n < tabList.length(); n++) {
             JSONObject tab = tabList.optJSONObject(n);
             if (tab == null) continue;
@@ -1083,8 +1086,14 @@ public class Main extends Activity {
                     || spec.cliLabel.equals(tab.optString("title"));
             if (!matchesAgent) continue;
             String key = tab.optString("key");
+            String mode = tab.optString("mode", "");
+            if ("agentview".equals(mode) || "resume".equals(mode)) {
+                if (fallbackMatch.isEmpty() || key.equals(favorite)) fallbackMatch = key;
+                continue;
+            }
             if (match.isEmpty() || key.equals(favorite)) match = key;
         }
+        if (match.isEmpty()) match = fallbackMatch;
         if (!match.isEmpty()) {
             jump(match);
             return;
@@ -1342,6 +1351,9 @@ public class Main extends Activity {
                         message = tabCount == 0 ? "No live tabs"
                                 : tabCount + (tabCount == 1 ? " tab" : " tabs");
                     }
+                    if (terminals.optBoolean("adb_ready", false)) {
+                        message += " · ADB ready";
+                    }
                     dotColor = tabCount > 0 ? Theme.OK : Theme.IDLE_DOT;
                 } else {
                     if (!loaded) {
@@ -1537,7 +1549,8 @@ public class Main extends Activity {
         String metaDetail = extractMetaDetail(spec, s, agentMeta);
         boolean approvalNeeded = agentMeta != null && (agentMeta.optBoolean("approval", false)
                 || agentMeta.optBoolean("waiting_approval", false)
-                || agentMeta.optBoolean("needs_attention", false));
+                || agentMeta.optBoolean("needs_attention", false)
+                || "waiting".equals(agentMeta.optString("activity", "")));
         String serverName = agentMeta != null
                 ? firstNonEmpty(agentMeta.optString("server_name", ""), agentMeta.optString("serverName", ""))
                 : "";
@@ -1709,15 +1722,23 @@ public class Main extends Activity {
             String raw = meta.optString(spec.id, "");
             return raw.startsWith("{") ? "" : raw;
         }
-        String activity = firstNonEmpty(
-                m.optString("activity", ""),
-                m.optString("detail", ""),
-                m.optString("summary", ""));
+        String rawAct = m.optString("activity", "").trim();
+        String activity = "";
+        if ("working".equalsIgnoreCase(rawAct)) activity = "Working";
+        else if ("waiting".equalsIgnoreCase(rawAct)) activity = "Waiting for input";
+        else if (!rawAct.isEmpty() && !"idle".equalsIgnoreCase(rawAct)) {
+            activity = Character.toUpperCase(rawAct.charAt(0)) + rawAct.substring(1);
+        }
+        String detail = firstNonEmpty(m.optString("detail", ""), m.optString("summary", ""));
         String project = firstNonEmpty(m.optString("project", ""), m.optString("folder", ""));
         String uptime = m.optString("uptime", "");
         List<String> parts = new ArrayList<>();
         if (!activity.isEmpty()) parts.add(activity);
-        if (!project.isEmpty() && !activity.contains(project)) parts.add(project);
+        if (!detail.isEmpty() && !detail.equalsIgnoreCase(rawAct) && !detail.equalsIgnoreCase(activity)) {
+            parts.add(detail);
+        } else if (!project.isEmpty() && !activity.contains(project)) {
+            parts.add(project);
+        }
         if (!uptime.isEmpty() && AgentSpec.isReady(state) && parts.size() < 2) parts.add(uptime);
         return TextUtils.join(" · ", parts);
     }
@@ -1738,19 +1759,16 @@ public class Main extends Activity {
             return;
         }
 
-        // Subtle ADB auto-switch indicator
-        if (terminals.has("adb_ready")) {
-            boolean adbReady = terminals.optBoolean("adb_ready", false);
+        // Only surface an extra row when local ADB is offline (healthy ADB status lives in header summary)
+        if (terminals.has("adb_ready") && !terminals.optBoolean("adb_ready", false)) {
             LinearLayout adbRow = ui.box(false);
             adbRow.setPadding(ui.dp(4), ui.dp(2), ui.dp(4), ui.dp(2));
             ImageView dot = new ImageView(this);
-            dot.setImageDrawable(new Symbol("dot", adbReady ? Theme.OK : Theme.WARN, ui.dp(7)));
+            dot.setImageDrawable(new Symbol("dot", Theme.WARN, ui.dp(7)));
             UiKit.markDecorative(dot);
             ui.addMargins(adbRow, dot, 7, 7, 0f, 0, 0, 6, 0);
-            String adbText = adbReady
-                    ? "Auto-switch ready via local ADB"
-                    : "Local ADB offline · opens Termux for TABS [N]";
-            ui.add(adbRow, ui.text(adbText, 12, adbReady ? Theme.MUTED : Theme.WARN_FG, false), 0, -2, 1f, 0, 0);
+            ui.add(adbRow, ui.text("Local ADB offline · opens Termux for TABS [N]", 12, Theme.WARN_FG, false),
+                    0, -2, 1f, 0, 0);
             ui.add(page, adbRow, -1, -2, 0f, 0, 6);
         }
 
@@ -1948,7 +1966,8 @@ public class Main extends Activity {
         boolean isAgent = !agent.isEmpty() || "Antigravity".equals(title)
                 || "Codex CLI".equals(title) || "Codex host".equals(title)
                 || "Claude Code".equals(title) || "Claude Code host".equals(title);
-        boolean isTmux = isMux || !item.optString("mux_key", "").isEmpty() || "tmux".equals(folder);
+        boolean isTmux = isMux || item.optJSONObject("tmux") != null
+                || !item.optString("mux_key", "").isEmpty() || "tmux".equals(folder);
         switch (terminalFilter) {
             case "agents":
                 return isAgent;
@@ -1961,24 +1980,61 @@ public class Main extends Activity {
         }
     }
 
+    private static String formatAge(int seconds) {
+        if (seconds < 60) return "";
+        int mins = seconds / 60;
+        if (mins < 60) return mins + "m";
+        int hrs = mins / 60;
+        int rem = mins % 60;
+        return rem > 0 ? (hrs + "h " + rem + "m") : (hrs + "h");
+    }
+
     private void renderTerminalRow(JSONObject item, boolean isMux, String pin, String pinMux) {
         String key = item.optString("key");
         String title = item.optString("title", isMux ? "tmux session" : "Termux");
         int number = item.optInt("number");
         String folder = item.optString("folder", "");
-        String cmd = item.optString("cmd", "");
-        String uptime = item.optString("uptime", "");
+        String mode = item.optString("mode", "");
+        String activeCmd = firstNonEmpty(item.optString("active_cmd", ""), item.optString("cmd", ""));
+        String uptime = firstNonEmpty(item.optString("uptime", ""), formatAge(item.optInt("uptime_s", 0)));
+        JSONObject tmuxObj = isMux ? null : item.optJSONObject("tmux");
+        boolean isDuplicateTmux = tmuxObj != null && tmuxObj.optBoolean("duplicate", false);
+        int primaryTab = tmuxObj != null ? tmuxObj.optInt("primary_tab", 0) : 0;
         boolean pinned = isMux ? key.equals(pinMux) : key.equals(pin);
+
+        if (!isMux && "agentview".equals(mode) && !title.contains("Agent View")) {
+            title = title + " · Agent View";
+        } else if (!isMux && "resume".equals(mode) && !title.contains("Resume")) {
+            title = title + " · Resume";
+        }
 
         String detail;
         boolean monoFolder = false;
+        int subColor = Theme.MUTED;
         if (isMux) {
             String server = item.optString("server", "tmux");
             int windows = item.optInt("windows", 0);
             List<String> parts = new ArrayList<>();
-            parts.add("Detached · " + server);
-            if (windows > 1) parts.add(windows + " windows");
+            parts.add(server);
             if (!folder.isEmpty()) parts.add(folder);
+            if (windows > 1) parts.add(windows + " windows");
+            detail = TextUtils.join(" · ", parts);
+        } else if (isDuplicateTmux) {
+            String server = tmuxObj.optString("server", "tmux");
+            List<String> parts = new ArrayList<>();
+            parts.add(primaryTab > 0 ? ("Same tmux as Tab " + primaryTab) : "Shared tmux view");
+            parts.add(server);
+            if (!uptime.isEmpty()) parts.add(uptime);
+            detail = TextUtils.join(" · ", parts);
+            subColor = Theme.WARN_FG;
+        } else if (tmuxObj != null) {
+            String server = tmuxObj.optString("server", "tmux");
+            int windows = tmuxObj.optInt("windows", 1);
+            List<String> parts = new ArrayList<>();
+            parts.add("tmux · " + server);
+            if (!folder.isEmpty() && !folder.equals("~") && !folder.equals("tmux")) parts.add(folder);
+            if (windows > 1) parts.add(windows + " wins");
+            if (!uptime.isEmpty()) parts.add(uptime);
             detail = TextUtils.join(" · ", parts);
         } else {
             List<String> parts = new ArrayList<>();
@@ -1986,8 +2042,17 @@ public class Main extends Activity {
                 parts.add(folder);
                 monoFolder = !folder.equals("Background service") && !folder.equals("tmux");
             }
-            if (!cmd.isEmpty() && !cmd.equalsIgnoreCase(title)) parts.add(cmd);
-            if (!uptime.isEmpty()) parts.add(uptime);
+            if (!activeCmd.isEmpty()
+                    && !activeCmd.equalsIgnoreCase(title)
+                    && !activeCmd.equalsIgnoreCase(item.optString("agent", ""))
+                    && !activeCmd.startsWith("tmux")) {
+                parts.add(activeCmd);
+                monoFolder = false;
+            }
+            if (!uptime.isEmpty()) {
+                parts.add(uptime);
+                monoFolder = false;
+            }
             detail = parts.isEmpty() ? "Termux" : TextUtils.join(" · ", parts);
         }
 
@@ -1995,7 +2060,7 @@ public class Main extends Activity {
         row.setPadding(ui.dp(14), ui.dp(12), ui.dp(10), ui.dp(12));
         row.setBackground(ui.ripple(
                 pinned ? Theme.SURFACE_ACTIVE : Theme.SURFACE,
-                pinned ? Theme.BORDER_ACTIVE : Theme.BORDER, 16, false));
+                pinned ? Theme.BORDER_ACTIVE : (isDuplicateTmux ? Theme.WARN_BORDER : Theme.BORDER), 16, false));
         row.setFocusable(true);
         row.setClickable(true);
         row.setContentDescription((isMux ? "Detached session " : "Tab " + number + " · ")
@@ -2023,8 +2088,8 @@ public class Main extends Activity {
         name.setEllipsize(TextUtils.TruncateAt.END);
         ui.add(info, name, -1, -2, 0f, 0, 0);
 
-        TextView sub = monoFolder ? ui.mono(detail, 12, Theme.MUTED, false)
-                : ui.text(detail, 13, Theme.MUTED, false);
+        TextView sub = monoFolder ? ui.mono(detail, 12, subColor, false)
+                : ui.text(detail, 13, subColor, false);
         sub.setMaxLines(1);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         ui.add(info, sub, -1, -2, 0f, 0, 4);
