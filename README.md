@@ -1,67 +1,81 @@
 # Phone Agents
 
-A small Android launcher for running Antigravity, Codex and Claude Code side by side in Termux. Use each provider's mobile app to interact with the agent. Commands run in the phone's Termux home when you choose that host. The providers still handle AI and remote-control traffic. This is an independent project.
+A lightweight, zero-dependency Android launcher for running **Antigravity**, **Codex**, and **Claude Code** side by side in Termux. Use each provider's mobile app to work remotely or jump directly into live Termux terminals. Commands run in Termux home on your phone; providers handle AI and remote-control traffic. This is an independent project.
 
 ## Daily use
 
-1. Open **Phone Agents**, grant Termux command access and select **Home screen shortcuts**. Add each agent you use.
-2. Tap a shortcut to start or reuse the agent. Choose the local host in the provider's app. Check the host and path before asking the agent to make changes.
-3. Open **Phone Agents** to check sessions, stop one or stop all. Stopping interrupts active work.
+1. Open **Phone Agents**, grant Termux command access, and open **Home screen shortcuts** to pin each agent (plus **My favorite terminal**).
+2. Add the **Phone Agents** and **My Terminal** Quick Settings tiles from Android's notification shade for one-tap access from any app.
+3. Tap a shortcut or card button to start, reuse, or **Restart** an agent, then pick your phone host in the provider's mobile app.
+4. Open **Phone Agents** to monitor live activity/approval states, copy your Antigravity hostname with one tap, stop one session, or stop all. Stopping interrupts active work.
 
-| Agent | First connection |
+| Agent | First connection & daily actions |
 | --- | --- |
-| Antigravity | Choose the hostname shown on the card. It can change each time the CLI starts. |
-| Codex | Use **Pair with ChatGPT** and follow the app prompts. Choose the Termux folder on the local host. The menu also offers a manual code. |
-| Claude Code | Sign in with an eligible Claude account in Termux. Return to the app and refresh. |
+| Antigravity | Tap the hostname pill on the card to copy it, then pick that host in Antigravity. Use the menu for **Open Antigravity Agent View** or **Restart session**. |
+| Codex | Tap **Pair** on the card to hand a temporary link straight to ChatGPT (or choose **Pair directly with ChatGPT** / **Show manual code** from the menu). Manual codes copy as sensitive clipboard items and wipe on background. |
+| Claude Code | Tap **Sign in** to complete `claude auth login` in Termux, then return to Phone Agents. Use the menu to **Resume a saved Claude chat**. |
 
-### Refresh and vibration
+### Navigation, refresh, and settings
 
-**Agents** and **Terminals** share one check when Phone Agents opens. Switching between them is local, including while a command is running. Tap **Refresh** to update both lists. The time in the header shows when the app last checked the agents.
+- **Agents** and **Terminals** share one overview refresh. Switch pages by tapping the top tabs or swiping horizontally; system back returns from **Terminals** to **Agents** (including predictive back on Android 13+).
+- Open **Settings** (top-right sliders) to configure:
+  - **Vibrate on tab switch**: light haptic tick on page change (off by default).
+  - **Refresh on return**: refreshes automatically after 30 seconds or after interactive/pairing actions (on by default).
+  - **Background reliability**: checks whether Termux battery optimization is unrestricted and displays active Termux process count against Android's 32 phantom-process limit, with a direct link to **Battery optimization settings**.
+  - **Mute Termux agent alerts**: toggles global mute when `termux-agent-alerts` (`~/.cache/agy-notify`) is installed.
+  - **Termux vibration settings**: opens Android's notification channel controls for the `Termux App` channel.
 
-Open **Settings** using the sliders in the top right.
+### Switching and launching terminals
 
-- **Vibrate on tab switch** adds a light tap when switching pages. It starts off and respects Android touch feedback settings.
-- **Refresh on return** is on by default. When returning to the app, it checks again if the last check was at least 30 seconds ago or you just opened an interactive session or started pairing. Turn it off for manual refresh after the initial check.
-- **Termux vibration settings** opens Android's notification controls for the Termux App channel. If running commands causes a buzz, disable vibration there. This affects other updates to that Termux notification too.
+- Open **Terminals** to browse live Termux tabs and detached tmux sessions across standard socket directories. When 6+ items are present, filter chips (**All**, **Agents**, **tmux**, **Shells**) appear automatically.
+- Star any live tab or detached tmux session as your favorite. Persistent favorites follow reattached tmux sessions across tab restarts, and **My Terminal** (Quick Settings tile or home shortcut) jumps straight to it (falling back to the first live Codex CLI tab unless cleared).
+- Long-press any tab or session row for quick actions (jump/attach, star/unstar, detach tmux clients, or open a new shell/CLI in that tab's working folder). Use **New in Termux…** to open a fresh shell, Antigravity CLI/Agent View, Codex CLI/resume, or Claude CLI/resume in home or a recent project folder.
+- Tap **Termux** on any agent card to jump straight to its interactive terminal. Antigravity reattaches its managed tmux session and, when idle at an empty prompt, automatically syncs to the latest active Antigravity conversation.
+- **Codex host** is the background stdio service; **Codex CLI** is the interactive chat. Use **Terminals → Resume a saved Codex chat** or the agent menu to browse local history.
 
-### Switching terminals on the phone branch
+#### Local ADB tab switching
 
-Open **Terminals** for live Termux tabs and tmux sessions from the standard socket directories. A star marks your favorite live tab. Tap an empty star to choose a favorite. Add **My favorite terminal** from Home screen shortcuts to follow that tab. If it closes, the first live Codex CLI tab is the default. Tap the filled star to clear the favorite and disable that fallback until you star another tab. This opens a terminal, so a chat that has exited still needs to be resumed in its CLI.
+Tab numbers are estimated from live Termux child processes in start order (with foreground process & CWD detection and duplicate folder disambiguation).
 
-Tap **Termux** on any agent card to jump to its interactive terminal. Antigravity reattaches its managed tmux session and, when idle at an empty prompt, automatically switches to the latest active Antigravity conversation (matching the chat running in the mobile app). For Codex, the launcher prefers a starred Codex CLI tab, then another live Codex CLI. If none is open, choose a saved chat or start a new CLI. This does not automatically mirror the conversation currently open in ChatGPT. Use **Terminals → Resume a saved Codex chat** to browse local history. The stop controls apply to managed agents only.
-
-**Codex host** is a background service. **Codex CLI** is the interactive chat. Attached tmux sessions appear once under their live tabs. Tap a detached session to attach it in a new tab.
-
-The switcher estimates tab numbers from live Termux child processes in start order. It can miss closed tabs whose terminal still displays an exit message, or custom tmux sockets. For tabs 1–9, it checks the existing local ADB connection at 127.0.0.1:5555 (or a single other connected 127.0.0.1 port) and the foreground app before sending Termux's Ctrl+Alt+number shortcut. It does not enable debugging. Without that connection, open Termux and tap **TABS** to choose a session. The optional Termux extra key is `{key: DRAWER, display: "TABS"}` in the extra-keys array of `~/.termux/termux.properties`.
-
-Run `python -m unittest -v` for the isolated session and tab-switching tests.
+- For **tabs 1–9**, Phone Agents checks an existing local loopback ADB connection (`127.0.0.1:5555`, `localhost:5555`, `[::1]:5555`, or a single other loopback port) and verifies Termux focus before sending `Ctrl+Alt+<1-9>`.
+- For **tabs 10–18**, it steps cleanly via `Ctrl+Alt+9` followed by `Ctrl+Alt+Down` (unless `shortcut.next-session` or `disable-hardware-keyboard-shortcuts = true` is configured in `~/.termux/termux.properties`).
+- Phone Agents never enables ADB debugging. Without a local ADB connection, it opens Termux and toasts the tab number so you can pick it from **TABS** (`{key: DRAWER, display: "TABS"}` in `~/.termux/termux.properties`).
 
 ### How it works
 
-The APK uses the [Termux RUN_COMMAND interface](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) with a fixed script and actions. It requests no internet permission. Granting this Termux permission gives the installed app the ability to run commands as Termux, so only install a build you trust.
+The APK uses the [Termux RUN_COMMAND interface](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) with a fixed script (`~/PhoneAgents/agents.py`) and requests no internet permission. Granting `com.termux.permission.RUN_COMMAND` lets the installed app execute commands as Termux, so only install builds you trust.
 
-One dedicated tmux server hosts three sessions. Starting the first requests the shared Termux wake lock. Stopping the last releases it, including a lock acquired manually. Android can still suspend or kill processes. Avoid simultaneous edits to the same files. Agent startup, pairing, and shutdown do not require ADB. The optional tab switcher uses an existing local ADB connection.
-
-Codex uses its experimental stdio app server. A user-private Unix socket accepts pairing and status requests. The launcher hands a temporary link directly to the ChatGPT Android package. The paired state means the server reported at least one registered client. It does not identify which client is currently open. Treat pairing codes, URLs and command output as secrets.
+One dedicated tmux server (`phone-agents`) hosts managed sessions. Starting the first acquires the shared Termux wake lock; stopping the last releases it (including stale lock recovery). Codex runs its experimental stdio app server behind a user-private `0o600` Unix socket (`SO_PEERCRED` verified) with redacted pairing errors. Treat pairing codes, URLs, and terminal captures as secrets.
 
 ## Build on Termux
 
-Use a standard Termux installation with Python 3.10+, tmux and the provider CLIs you need. Sign in to each CLI and verify that it works independently. Clone the repo into `~/PhoneAgents`. Enable `allow-external-apps = true` in `~/.termux/termux.properties` and reload settings with `termux-reload-settings`. Review this permission before enabling it.
-
-The lightweight build uses a local Android SDK in `~/android-sdk` with platform 36 and build tools 36.0.0, JDK 17+, an Android-compatible aapt2, zip and a local Android debug signing key. The key stays on the build device.
+Requires Termux with Python 3.10+, tmux, git, JDK 17+ (e.g. `openjdk-21`), `aapt2`, `zip`, and a local Android SDK (platform 36 + build-tools 36.0.0) plus a local Android debug keystore (`~/.android/debug.keystore`). Enable `allow-external-apps = true` in `~/.termux/termux.properties` and run `termux-reload-settings`.
 
 ```sh
+pkg install python tmux git openjdk-21 aapt2 zip
+git clone https://github.com/rohitsinghcoder/phone-agents.git ~/PhoneAgents
 cd ~/PhoneAgents
-python -m unittest -v
+python3 -m unittest discover -v
 ./build.sh
 termux-open PhoneAgents.apk
 ```
 
-For a first build without a debug key, generate one locally using the Android debug keystore convention before building. Keep the same signing key for updates. No signing material is tracked here.
+If local ADB is connected, you can also update directly with `adb install -r PhoneAgents.apk`.
+
+`build.sh` supports environment overrides for custom setups:
+
+- `ANDROID_HOME` / `ANDROID_SDK_ROOT` (default: `$HOME/android-sdk`)
+- `ANDROID_API` (default: `36`)
+- `BUILD_TOOLS` (default: `36.0.0`)
+- `KEYSTORE` (default: `$HOME/.android/debug.keystore`) and `KEYSTORE_PASS` (default: `android`)
+
+`build.sh` compiles resources and Java (`javac --release 11 -Xlint:all -Werror`) in parallel, packages with `D8 --release`, signs atomically with v2+v3 schemes (`apksigner`), and verifies that all uncompressed APK entries (`resources.arsc`, `classes.dex`) are 4-byte aligned. Keep the same signing key for in-place updates; no signing material is tracked in git.
 
 ## Troubleshooting
 
-- Use the agent menu to view its terminal and resolve a trust or sign-in prompt. Detach with Ctrl+B then D.
-- After a reboot, tap the agent shortcut again. There is no automatic startup at boot.
-- The test suite uses temporary provider commands and a dedicated tmux socket. It does not use live accounts.
-- Updates to the CLI protocols or Android app links can require launcher changes.
+- Tap **Termux** (or **Review** when Antigravity flags a prompt) on any agent card to resolve a trust or sign-in prompt directly in Termux. Detach from tmux with `Ctrl+B` then `D`.
+- If a session stalls or disconnects, tap **Restart** on the card or **Restart session** in the agent menu.
+- After a reboot, tap the agent shortcut or tile again (no automatic boot startup).
+- The test suite uses temporary directories, fake provider stubs, and an isolated tmux socket—never live accounts or active sessions.
+
+MIT licensed. See [LICENSE](LICENSE) and [CHANGELOG.md](CHANGELOG.md).

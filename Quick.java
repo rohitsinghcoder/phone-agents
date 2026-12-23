@@ -1,3 +1,4 @@
 package dev.rohit.phoneagents;
-// Only a launcher shortcut issued by this app can invoke a start action.
+
+/** Separate non-exported entry point for launcher shortcuts and Quick Settings tiles. */
 public final class Quick extends Main {}

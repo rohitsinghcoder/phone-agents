@@ -1,0 +1,36 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check build script syntax
+        run: bash -n build.sh
+      - name: Run Python unit and integration tests
+        run: |
+          if ! command -v tmux >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends tmux
+          fi
+          python3 -B -m unittest discover -v
+      - name: Compile Android Java sources with strict warnings
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          jar="$(ls -1 "$sdk"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$jar" ]]; then
+            echo "No android.jar found under $sdk/platforms" >&2
+            exit 1
+          fi
+          echo "Using $jar"
+          out="$(mktemp -d)"
+          trap 'rm -rf -- "$out"' EXIT
+          javac --release 11 -Xlint:all -Werror -classpath "$jar" -d "$out" *.java

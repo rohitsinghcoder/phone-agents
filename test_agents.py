@@ -16,14 +16,14 @@ class TestSessions(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.env = dict(os.environ, HOME=temp.name)
-        self.socket = str(self.root / "t")
-        self.tm = ['tmux','-S',self.socket]
-        self.addCleanup(subprocess.run, self.tm+['kill-server'], capture_output=True)
+        self.socket = str(self.root / 't')
+        self.tm = ['tmux', '-S', self.socket]
+        self.addCleanup(subprocess.run, self.tm + ['kill-server'], capture_output=True)
         script = Path(__file__).with_name('agents.py').read_text()
         script = script.replace("['tmux', '-L', 'phone-agents']", repr(self.tm))
         assert 'phone-agents' not in script
         (self.root / 'agents.py').write_text(script)
-        shutil.copy(Path(__file__).with_name("host.py"),self.root)
+        shutil.copy(Path(__file__).with_name('host.py'), self.root)
         (self.root / 'terminals.py').write_text(
             'def listing(): return dict(tabs=[], mux=[], pin="")\n'
         )
@@ -45,43 +45,50 @@ for line in sys.stdin:
             "data":[{"clientId":"fake"}] if os.path.exists("paired") else []}
     print(json.dumps({"id":m["id"],"result":result}),flush=True)''')
 
-    def stub(self,name,contents):
-        dest=self.root / '.local/bin' / name
-        dest.write_text('#!'+sys.executable+'\n'+contents+'\n')
+    def stub(self, name, contents):
+        dest = self.root / '.local/bin' / name
+        dest.write_text('#!' + sys.executable + '\n' + contents + '\n')
         dest.chmod(0o700)
 
-    def call(self,*args):
-        r=subprocess.run([sys.executable,'agents.py',*args],cwd=self.root,
-                         env=self.env,capture_output=True,text=True,timeout=20)
-        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+    def call(self, *args):
+        r = subprocess.run(
+            [sys.executable, 'agents.py', *args],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return json.loads(r.stdout)
 
     def test_concurrency(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
-            list(pool.map(lambda k:self.call('start',k),['codex','agy','claude','agy']))
-        status=self.call('overview')
-        self.assertEqual(status['tabs'],[])
+            list(pool.map(lambda k: self.call('start', k), ['codex', 'agy', 'claude', 'agy']))
+        status = self.call('overview')
+        self.assertEqual(status['tabs'], [])
+        self.assertIn('meta', status)
+        self.assertIn('diagnostics', status)
         for name in ['agy', 'claude']:
-            self.assertEqual((self.root/'run'/name).read_text(),'running')
-        self.assertEqual(status['agents'],dict(agy='host test-host',codex='pair',claude='running'))
-        self.assertEqual(self.call('link','codex')['link'],'test-link')
-        self.assertEqual(self.call('pair','codex')['pair'],'test-code')
-        self.assertEqual(self.call('status')['agents']['codex'],'pair')
-        (self.root/'paired').touch()
-        self.assertEqual(self.call('status')['agents']['codex'],'connected')
-        self.assertTrue(self.call('stop','claude')['wake'])
-        self.assertTrue(self.call('stop','agy')['wake'])
-        stopped=self.call('stop','all')
+            self.assertEqual((self.root / 'run' / name).read_text(), 'running')
+        self.assertEqual(status['agents'], dict(agy='host test-host', codex='pair', claude='running'))
+        self.assertEqual(self.call('link', 'codex')['link'], 'test-link')
+        self.assertEqual(self.call('pair', 'codex')['pair'], 'test-code')
+        self.assertEqual(self.call('status')['agents']['codex'], 'pair')
+        (self.root / 'paired').touch()
+        self.assertEqual(self.call('status')['agents']['codex'], 'connected')
+        self.assertTrue(self.call('stop', 'claude')['wake'])
+        self.assertTrue(self.call('stop', 'agy')['wake'])
+        stopped = self.call('stop', 'all')
         self.assertFalse(stopped['wake'])
-        self.assertEqual(stopped['mux'],[])
-        self.assertEqual((self.root/'calls').read_text().splitlines(),['on','off'])
+        self.assertEqual(stopped['mux'], [])
+        self.assertEqual((self.root / 'calls').read_text().splitlines(), ['on', 'off'])
 
     def test_claude_login(self):
-        self.stub('claude','print(\'{"loggedIn":false}\')')
-        result=self.call('start','claude')
-        self.assertEqual(result['agents']['claude'],'login')
+        self.stub('claude', 'print(\'{"loggedIn":false}\')')
+        result = self.call('start', 'claude')
+        self.assertEqual(result['agents']['claude'], 'login')
         self.assertFalse(result['wake'])
-
 
     def test_noise_and_pair_errors(self):
         exe = self.root / '.local/bin/codex'
@@ -97,31 +104,37 @@ for line in sys.stdin:
             print(json.dumps({"id":m["id"],"error":{"message":"Pairing denied"}}),flush=True)
         continue''')
         exe.write_text(script)
-        self.assertEqual(self.call('start','codex')['agents']['codex'],'pair')
-        for cmd,expected in [('pair','no pairing code'),('link','Pairing denied')]:
-            res=subprocess.run([sys.executable,'agents.py',cmd,'codex'],cwd=self.root,
-                               env=self.env,capture_output=True,text=True,timeout=10)
-            self.assertIn(expected,json.loads(res.stdout)['error'])
-        self.assertFalse((self.root/'status-called').exists())
-        self.call('stop','all')
+        self.assertEqual(self.call('start', 'codex')['agents']['codex'], 'pair')
+        for cmd, expected in [('pair', 'no pairing code'), ('link', 'Pairing denied')]:
+            res = subprocess.run(
+                [sys.executable, 'agents.py', cmd, 'codex'],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertIn(expected, json.loads(res.stdout)['error'])
+        self.assertFalse((self.root / 'status-called').exists())
+        self.call('stop', 'all')
 
     def test_dead_stdout_stops_host(self):
         exe = self.root / '.local/bin/codex'
-        exe.write_text(exe.read_text()+'''
+        exe.write_text(exe.read_text() + '''
     if m.get('method')=='remoteControl/client/list':
         import time
         time.sleep(.25)
         os.close(1)
         time.sleep(60)
 ''')
-        self.call('start','codex')
+        self.call('start', 'codex')
         import time
         for _ in range(30):
-            if (self.root/'run/codex').read_text()=='failed':
+            if (self.root / 'run/codex').read_text() == 'failed':
                 break
             time.sleep(.1)
-        self.assertEqual((self.root/'run/codex').read_text(),'failed')
-        self.assertFalse((self.root/'run/pair.sock').exists())
+        self.assertEqual((self.root / 'run/codex').read_text(), 'failed')
+        self.assertFalse((self.root / 'run/pair.sock').exists())
 
     def test_no_color_stripped_in_tmux(self):
         self.env['NO_COLOR'] = '1'
@@ -142,6 +155,64 @@ time.sleep(90)''')
         self.assertEqual(info['colorterm'], 'truecolor')
         self.call('stop', 'agy')
 
+    def test_restart_and_stop_cleanup(self):
+        first = self.call('start', 'agy')
+        self.assertEqual(first['agents']['agy'], 'host test-host')
+        old_pid = (self.root / 'run/agy.pid').read_text().strip()
+        self.assertTrue((self.root / 'run/agy.host').exists())
 
-if __name__=='__main__':
+        restarted = self.call('restart', 'agy')
+        self.assertEqual(restarted['agents']['agy'], 'host test-host')
+        new_pid = (self.root / 'run/agy.pid').read_text().strip()
+        self.assertNotEqual(old_pid, new_pid)
+        self.assertTrue((self.root / 'run/agy.host').read_text().startswith(new_pid + ':'))
+
+        stopped = self.call('stop', 'agy')
+        self.assertEqual(stopped['agents']['agy'], 'off')
+        self.assertFalse(stopped['wake'])
+        self.assertFalse((self.root / 'run/agy.host').exists())
+        self.assertFalse((self.root / 'run/agy.pid').exists())
+
+    def test_cli_error_boundary_returns_clean_json(self):
+        for args, expected in (
+            (('start', 'bogus'), 'Unknown agent'),
+            (('resumecli', 'bogus'), 'Unknown agent'),
+            (('newcli', 'bogus'), 'Unknown agent'),
+            (('alerts-mute', 'maybe'), 'Choose on or off'),
+        ):
+            res = subprocess.run(
+                [sys.executable, 'agents.py', *args],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(res.returncode, 1)
+            self.assertEqual(res.stderr, '')
+            self.assertIn(expected, json.loads(res.stdout)['error'])
+
+        # Unexpected internal exception must return generic message without traceback/leak
+        broken = (self.root / 'agents.py').read_text().replace(
+            "if cmd == 'sync-agy':",
+            "if cmd == 'boom':\n        raise KeyError('internal_secret_99')\n    if cmd == 'sync-agy':",
+            1,
+        )
+        (self.root / 'agents.py').write_text(broken)
+        res = subprocess.run(
+            [sys.executable, 'agents.py', 'boom', 'all'],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(res.stderr, '')
+        payload = json.loads(res.stdout)
+        self.assertIn('Unexpected Termux error', payload['error'])
+        self.assertNotIn('internal_secret_99', payload['error'])
+
+
+if __name__ == '__main__':
     unittest.main()

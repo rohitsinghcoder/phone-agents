@@ -4,6 +4,10 @@
 *.idsig
 __pycache__/
 *.pyc
+*.class
+*.dex
+.coverage
+.pytest_cache/
 *.keystore
 *.jks
 .env*
